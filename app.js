@@ -8,7 +8,7 @@ if (!D || !D.people || !D.families) throw new Error('data.js did not load');
 const P = D.people, F = D.families;
 const arr = x => x == null ? [] : (Array.isArray(x) ? x : [x]);
 const ids = Object.keys(P);
-const media = f => '../' + String(f || '').replace(/\\/g, '/');
+const media = f => window.TreeMediaSrc(f); // locked copy: pictures are decrypted by the loader
 // extras.js (map, fly-along, family chart, lifelines, picture export) listens for these
 const hooks = {};
 const emit = (name, ...a) => arr(hooks[name]).forEach(fn => { try { fn(...a); } catch (err) { console.error(err); } });

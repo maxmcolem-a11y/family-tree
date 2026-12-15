@@ -169,9 +169,47 @@ window.addEventListener('error', function () {
     return;
   }
   var parts = text.split('\n/*--SPLIT--*/\n');
-  var noPictures = '(function () { var P = window.TREE_DATA && window.TREE_DATA.people; if (P) for (var id in P) if (P[id].media) P[id].media = []; })();';
+
+  // Pictures: the viewer asks TreeMediaSrc for a picture's address and gets a blank placeholder marked with the
+  // picture's number; when such an image comes near the screen, m/<number>.bin is fetched, decrypted and shown.
+  var PH = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', urls = {};
+  window.TreeMediaSrc = function (f) {
+    var n = (window.TREE_MEDIA || {})[String(f || '').replace(/\\/g, '/')];
+    return n == null ? PH : PH + '#m=' + n;
+  };
+  function showPicture(img) {
+    var s = img.getAttribute('src') || '', mm = /#m=(\d+)$/.exec(s);
+    if (!mm) return;
+    var n = mm[1];
+    if (!urls[n]) urls[n] = fetch('m/' + n + '.bin').then(function (r) {
+      if (!r.ok) throw new Error('m/' + n + '.bin ' + r.status);
+      return r.arrayBuffer();
+    }).then(function (ab) {
+      var u = new Uint8Array(ab);
+      return crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(0, 12) }, key, u.slice(12));
+    }).then(function (p) { return URL.createObjectURL(new Blob([p], { type: 'image/jpeg' })); });
+    urls[n].then(function (u) { if (img.getAttribute('src') === s) img.src = u; }, function () { delete urls[n]; });
+  }
+  var near = 'IntersectionObserver' in window ? new IntersectionObserver(function (es) {
+    es.forEach(function (e) { if (e.isIntersecting) { near.unobserve(e.target); showPicture(e.target); } });
+  }, { rootMargin: '600px' }) : null;
+  function watch(img) {
+    if (!/#m=\d+$/.test(img.getAttribute('src') || '')) return;
+    if (near) near.observe(img); else showPicture(img);
+  }
+  new MutationObserver(function (ms) {
+    ms.forEach(function (m) {
+      if (m.type === 'attributes') { watch(m.target); return; }
+      m.addedNodes.forEach(function (nd) {
+        if (nd.nodeType !== 1) return;
+        if (nd.tagName === 'IMG') watch(nd);
+        if (nd.querySelectorAll) nd.querySelectorAll('img').forEach(watch);
+      });
+    });
+  }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+
   var list = ['three.min.js', 'OrbitControls.js', 'CSS2DRenderer.js', 'format.js', 'batch.js',
-    { code: parts[0] }, { code: noPictures }, 'app.js', 'extras.js', 'listview.js', 'plan.js', { code: parts[1] }];
+    { code: parts[0] }, 'app.js', 'extras.js', 'listview.js', 'plan.js', { code: parts[1] }];
   for (var j = 0; j < list.length; j++) {
     await new Promise(function (ok, bad) {
       var s = document.createElement('script'), it = list[j];
