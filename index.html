@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moore Family Tree</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="phone.css">
+<link rel="stylesheet" href="more.css">
+</head>
+<body>
+<script>try { document.body.className = 'glass ' + (localStorage.getItem('treeTheme') === 'night' ? 'night' : 'light'); } catch (err) { document.body.className = 'glass light'; }</script>
+<div id="stage"></div>
+
+<header id="topbar">
+  <div class="brand">Moore Family Tree</div>
+  <div class="search">
+    <input id="search" type="search" placeholder="Find a person…" autocomplete="off">
+    <ul id="results" hidden></ul>
+  </div>
+  <div id="viewas" hidden></div>
+  <button id="btnMenu" aria-expanded="false" aria-controls="tools" aria-label="Menu" title="Menu">☰</button>
+  <div class="tools" id="tools">
+    <button id="btnNotable" title="Show the noteworthy people (gold star) and why each is noteworthy">★ Noteworthy</button>
+    <button id="btnMayflower" title="Show the Mayflower passengers and the line from each down to you">Mayflower</button>
+    <button id="btnArrivals" title="Show when and how each line came to America">Arrivals</button>
+    <button id="btnTimeline" title="Show who was alive in a given year, with lifespan bars (L)">Timeline</button>
+    <button id="btnMap" title="Show where the family lived, on a map (M)">Map</button>
+    <button id="btnList" title="The whole tree as a plain list: the direct line by generation and each family under its ancestor; works with the keyboard and screen readers (O)">List</button>
+    <button id="btnLegend" title="What the colours and lines mean">Legend</button>
+    <button id="btnPlan" title="A small plan of the tree seen from above: where you are and which way you look">Ring plan</button>
+    <button id="btnSave" title="Save a high-resolution picture of the current view (P)">Save image</button>
+    <button id="btnReset" title="Clear focus and reset the view">Reset</button>
+    <button id="btnHelp" title="Controls and tips (?)">?</button>
+    <button id="btnTheme" title="Switch between the light and night themes">◐ Night</button>
+  </div>
+</header>
+
+<aside id="legend" hidden>
+  <!-- what up, around and outward mean (app.js axesHTML) -->
+  <h3>Reading the cone</h3>
+  <div id="axesLegend"></div>
+  <h3>Lines</h3>
+  <!-- each line's name lights that line and dims the rest (app.js lightLine); pressed again, Esc or Reset clears it -->
+  <div class="row"><span class="dot" style="background:var(--moore)"></span><button class="lineBtn" data-line="moore" aria-pressed="false" title="Light this line and dim the rest (press again to clear)">Moore</button></div>
+  <div class="row"><span class="dot" style="background:var(--lasher)"></span><button class="lineBtn" data-line="lasher" aria-pressed="false" title="Light this line and dim the rest (press again to clear)">Lasher</button></div>
+  <div class="row"><span class="dot" style="background:var(--mee)"></span><button class="lineBtn" data-line="mee" aria-pressed="false" title="Light this line and dim the rest (press again to clear)">Mee</button></div>
+  <div class="row"><span class="dot" style="background:var(--nichols)"></span><button class="lineBtn" data-line="nichols" aria-pressed="false" title="Light this line and dim the rest (press again to clear)">Nichols</button></div>
+  <div class="row"><span class="dot" style="background:conic-gradient(#9b6bd3 0 25%,#3fb7a6 0 50%,#e0823a 0 75%,#d36b9b 0)"></span>Other families: a colour each, by surname</div>
+  <p class="hint">Colours belong to the family, so they stay the same whoever is at the centre. Your own direct line is bright; everyone else is muted. Press a line’s name to light that line and dim the rest (nobody is hidden); press it again, or Esc, to clear.</p>
+  <h3>Evidence for a parent link</h3>
+  <div class="row"><svg width="40" height="10"><line x1="0" y1="5" x2="40" y2="5" stroke="currentColor" stroke-opacity=".85" stroke-width="6" stroke-linecap="round"/></svg>Your direct line: one tube from each parent; thicker and brighter = stronger evidence</div>
+  <div class="row"><svg width="40" height="8"><line x1="0" y1="4" x2="40" y2="4" stroke="currentColor" stroke-opacity=".9" stroke-width="2"/></svg>Proven</div>
+  <div class="row"><svg width="40" height="8"><line x1="0" y1="4" x2="40" y2="4" stroke="currentColor" stroke-opacity=".6" stroke-width="2"/></svg>Strong</div>
+  <div class="row"><svg width="40" height="8"><line x1="0" y1="4" x2="40" y2="4" stroke="currentColor" stroke-opacity=".6" stroke-width="2" stroke-dasharray="7 4"/></svg>Probable</div>
+  <div class="row"><svg width="40" height="8"><line x1="0" y1="4" x2="40" y2="4" stroke="currentColor" stroke-opacity=".6" stroke-width="2" stroke-dasharray="2 4"/></svg>Possible / weak</div>
+  <div class="row"><svg width="40" height="8"><line x1="0" y1="4" x2="40" y2="4" stroke="currentColor" stroke-opacity=".35" stroke-width="2" stroke-dasharray="2 4"/></svg>From the shared online tree only</div>
+  <div class="row"><svg width="40" height="8"><line x1="0" y1="4" x2="40" y2="4" stroke="var(--adopt,#9a5a8e)" stroke-opacity=".85" stroke-width="2" stroke-dasharray="9 3"/></svg>Adopted child (plum, long dashes; marked “adopted” on the person’s page)</div>
+  <h3>People</h3>
+  <div class="row"><span class="dot big"></span>Direct ancestor</div>
+  <div class="row"><span class="dot small"></span>Other relative</div>
+  <div class="row"><span class="anchor">⚓</span>Arrived in America</div>
+  <div class="row"><span class="dot" style="background:#ffd98a"></span>Mayflower passenger (gold name)</div>
+  <div class="row"><span class="anchor" style="color:#ffd76a">★</span>Noteworthy (the ★ Noteworthy button lists them and why)</div>
+  <!-- filled in by app.js (updateSharedLegend): the meeting points of cousin marriages -->
+  <h3>Shared ancestors</h3>
+  <div class="row"><svg width="24" height="24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor" opacity=".7"/><circle cx="12" cy="12" r="7.6" fill="none" stroke="currentColor" stroke-opacity=".55" stroke-width="1"/><circle cx="12" cy="12" r="9.6" fill="none" stroke="currentColor" stroke-opacity=".55" stroke-width="1"/></svg><span id="sharedText">Double outline: an ancestor through more than one line</span></div>
+  <details id="sharedList"><summary></summary><div class="sl"></div></details>
+  <!-- filled in by app.js (applyScheme) for the mouse controls in use: Solid Edge or Standard -->
+  <h3 id="keysHead">Controls</h3>
+  <table class="keys" id="keysTable"></table>
+  <p class="hint" id="keysHint">Press <b>?</b> for all shortcuts.</p>
+</aside>
+
+<aside id="arrlist" hidden></aside>
+<!-- the list view (listview.js): the tree as an outline of buttons; also shown on its own when the computer cannot draw 3D -->
+<aside id="listview" hidden aria-labelledby="lvTitle"></aside>
+
+<div id="timeline" hidden>
+  <div id="lifelines"></div>
+  <!-- the one year control: the lifelines' scale (drag or click it; arrows, Page Up/Down, Home and End when focused); built by app.js -->
+  <div id="yearaxis" role="slider" tabindex="0" aria-label="Year" aria-valuemin="1580" aria-valuemax="2026" aria-valuenow="1776" title="Drag or click to choose the year (arrow keys: a year; Page Up / Page Down: ten years)"></div>
+  <div class="yearlabel"><button id="yearPlay" type="button" aria-pressed="false" title="Play: the years run forward, about ten a second (Space on the year scale)">▶</button><span id="yearval">1776</span><span class="ystates" aria-hidden="true"><i class="st-alive"></i>alive <i class="st-dead"></i>died <i class="st-unborn"></i>not yet born</span></div>
+  <div id="yearctx"></div>
+</div>
+
+<aside id="panel" hidden>
+  <div id="sheetGrip" role="button" tabindex="0" aria-label="Show more or less of the page" aria-expanded="false"><span></span></div>
+  <button id="panelClose" aria-label="Close">×</button>
+  <div id="panelBody"></div>
+</aside>
+
+<div id="ruler"></div>
+<div id="views" title="Standard views">
+  <button data-v="fit" title="Fit (F, or double-click the middle button)">Fit</button>
+  <button data-v="me" title="Go to you (Y)">You</button>
+  <button data-v="flat" id="btnFlat" aria-pressed="false" title="Open the cone out flat: one generation per row, no turning, pan and zoom only (D)">Flat</button>
+  <div class="relslider" title="How many relatives to show, counted in steps out from the direct line (an ancestor's sibling is one step; that sibling's children two; and so on)">
+    <div class="rs-cap">Relatives</div>
+    <span class="rs-end">Everyone</span>
+    <input id="relRange" type="range" min="0" max="7" step="1" value="7" aria-label="Relatives shown">
+    <span class="rs-end">Direct line</span>
+    <div id="relLabel"></div>
+  </div>
+  <div class="sharedbox" title="Ancestors reached through more than one line (cousin marriages): draw each once, where all their lines meet, or give every extra line its own copy (marked ↺) so no line has to cross the tree">
+    <div class="rs-cap">Shared</div>
+    <button id="btnRepeat">Once</button>
+  </div>
+</div>
+<!-- plan.js: the "Lost?" chip (only when the view has drifted off the tree) and the ring plan (the tree seen from above) -->
+<button id="lostChip" hidden title="Frame the tree as at the start (the same as Reset's view)">Lost? Show the whole tree</button>
+<div id="plan" hidden><canvas id="planCanvas" width="124" height="124" aria-label="Plan of the tree seen from above: the four family lines round you, the selected person, and where the camera is. Click a line to light it, the centre to go to you."></canvas><button id="planClose" aria-label="Hide the ring plan" title="Hide the ring plan (the help screen can show it again)">×</button></div>
+<div id="zoombox" hidden></div>
+<div id="map" hidden><div class="mapbar"><b>Where they lived</b><span id="mapInfo"></span><button id="mapClose" aria-label="Close the map">×</button></div><div id="mapCanvas"></div><div id="mapKey"></div></div>
+<div id="chart" hidden><div class="chartbar"><b>Family chart</b><span id="chartName"></span><button id="chartClose" aria-label="Close the chart">×</button></div><div id="chartBody"></div></div>
+<div id="flycap" hidden><div class="fc-step"></div><div class="fc-name"></div><div class="fc-rel"></div><div class="fc-ev"></div><div class="fc-btns"><button data-fly="prev" title="Previous generation (←)">‹</button><button data-fly="pause" title="Pause or resume (Space)">❚❚</button><button data-fly="next" title="Next generation (→)">›</button><button data-fly="stop" title="Stop (Esc)">Stop</button></div></div>
+<div id="lightbox" hidden><img alt=""><div class="cap"></div></div>
+<div id="tip" hidden></div>
+<div id="help" hidden><div class="box"></div></div>
+<div id="toast" hidden></div>
+<div id="loading"><div class="ring"></div><div class="cap">Arranging the family</div></div>
+<script>
+// a phone can take many seconds over the tree's data; say so, so a slow start is not taken for a blank screen
+setTimeout(function () {
+  var l = document.getElementById('loading');
+  if (l && !l.querySelector('.err')) { var d = document.createElement('div'); d.className = 'cap slow'; d.textContent = 'Still loading the whole family tree; on a phone this can take half a minute.'; l.appendChild(d); }
+}, 4000);
+</script>
+<button id="gllost" hidden></button>
+<div id="spinner" hidden><div class="ring"></div><div class="cap"></div></div>
+
+<script>
+// if data.js is missing or broken, or WebGL is unavailable, say so instead of "Arranging the family" for ever
+// (once the tree is up the loading screen is gone, so later errors change nothing here)
+window.addEventListener('error', function () {
+  var l = document.getElementById('loading');
+  if (l) l.innerHTML = '<div class="cap err">The tree could not be loaded. Try Chrome, Edge or Firefox on a computer, or ask Max for a fresh copy.</div>';
+});
+</script>
+<script>
+// Locked copy: the family's data is in tree.bin, encrypted. The key comes in the family link after '#k=',
+// is kept in this browser, and is taken out of the address bar before the tree starts.
+(async function () {
+  var L = document.getElementById('loading');
+  function fail(msg) { if (L) L.innerHTML = '<div class="cap err">' + msg + '</div>'; }
+  var m = /[#&]k=([A-Za-z0-9_-]{43})/.exec(location.hash), k = null;
+  try {
+    if (m) { localStorage.setItem('treeKey', m[1]); history.replaceState(null, '', location.pathname + location.search); }
+    k = localStorage.getItem('treeKey');
+  } catch (err) { k = m && m[1]; if (m) history.replaceState(null, '', location.pathname + location.search); }
+  if (!k) { fail('This family tree opens from the family page. Please use the link there.'); return; }
+  var text;
+  try {
+    var b = atob(k.replace(/-/g, '+').replace(/_/g, '/') + '='), raw = new Uint8Array(b.length);
+    for (var i = 0; i < b.length; i++) raw[i] = b.charCodeAt(i);
+    var key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+    var res = await fetch('tree.bin', { cache: 'no-cache' });
+    if (!res.ok) throw new Error('tree.bin ' + res.status);
+    var buf = new Uint8Array(await res.arrayBuffer());
+    var plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, key, buf.slice(12));
+    text = await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  } catch (err) {
+    try { localStorage.removeItem('treeKey'); } catch (e) { /* ignore */ }
+    fail('The family tree could not be opened. Please open it again from the family page, in an up-to-date Chrome, Edge, Firefox or Safari.');
+    return;
+  }
+  var parts = text.split('\n/*--SPLIT--*/\n');
+  var noPictures = '(function () { var P = window.TREE_DATA && window.TREE_DATA.people; if (P) for (var id in P) if (P[id].media) P[id].media = []; })();';
+  var list = ['three.min.js', 'OrbitControls.js', 'CSS2DRenderer.js', 'format.js', 'batch.js',
+    { code: parts[0] }, { code: noPictures }, 'app.js', 'extras.js', 'listview.js', 'plan.js', { code: parts[1] }];
+  for (var j = 0; j < list.length; j++) {
+    await new Promise(function (ok, bad) {
+      var s = document.createElement('script'), it = list[j];
+      s.src = typeof it === 'string' ? it : URL.createObjectURL(new Blob([it.code], { type: 'text/javascript' }));
+      s.onload = ok; s.onerror = bad; document.body.appendChild(s);
+    });
+  }
+  document.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true }));
+})();
+</script>
+</body>
+</html>

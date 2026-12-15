@@ -1,0 +1,206 @@
+/* Glass theme: frosted floating panels over the tree, in two modes.
+   body.glass.light = Swiss museum (off-white, black type, one red accent, muted line tints)
+   body.glass.night = Night glass (deep slate, amber accent)
+   Loaded after style.css; everything here is scoped to body.glass, so removing this file restores the old look. */
+body.glass.light{
+  --bg:#f7f7f5; --glass:rgba(255,255,255,.72); --glass-strong:rgba(255,255,255,.92); --edge:rgba(0,0,0,.09); --edge-hi:rgba(255,255,255,.95);
+  --ink:#111; --muted:#767676; --hair:rgba(0,0,0,.12); --accent:#d7261e; --accent-ink:#fff; --chip:#111; --chip-ink:#fff;
+  --lbl-bg:rgba(255,255,255,.84); --lbl-ink:#111; --lbl-edge:rgba(0,0,0,.10); --hover:rgba(0,0,0,.05); --shade:0 6px 24px rgba(0,0,0,.08);
+  --gold:#9a7412; --gold-edge:#c9a227; --star:#b8860b;
+  --moore:#4a6b8a; --lasher:#6b7f5a; --mee:#9a6a5a; --nichols:#8a7a4a; --core:#1a1a1a; --adopt:#9a5a8e;
+}
+body.glass.night{
+  --bg:#151a22; --glass:rgba(34,41,52,.62); --glass-strong:rgba(28,34,44,.92); --edge:rgba(255,255,255,.10); --edge-hi:rgba(255,255,255,.14);
+  --ink:#eef1f5; --muted:#9aa4b2; --hair:rgba(255,255,255,.12); --accent:#f2a93b; --accent-ink:#151a22; --chip:#eef1f5; --chip-ink:#151a22;
+  --lbl-bg:rgba(21,26,34,.80); --lbl-ink:#eef1f5; --lbl-edge:rgba(255,255,255,.10); --hover:rgba(255,255,255,.07); --shade:0 8px 30px rgba(0,0,0,.45);
+  --gold:#ffd98a; --gold-edge:#a88a4a; --star:#ffd76a;
+  --moore:#7fa6d6; --lasher:#9fb57e; --mee:#d49a86; --nichols:#d9be6e; --core:#eef1f5; --adopt:#d49ac8;
+}
+body.glass{background:var(--bg);color:var(--ink);font-family:Inter,system-ui,sans-serif;--ui:var(--glass-strong);--uitext:var(--ink)}
+html:has(body.glass){background:var(--bg)}
+
+/* one recipe for every floating panel */
+body.glass .brand,body.glass .search #search,body.glass .tools,body.glass #views>button,body.glass #views .relslider,body.glass #views .sharedbox,
+body.glass #timeline,body.glass #legend,body.glass #arrlist,body.glass #listview,body.glass #tip,body.glass #toast,body.glass #flycap,body.glass #chart,body.glass #relLabel,body.glass .rcap{
+  background:var(--glass);border:0.5px solid var(--edge);box-shadow:var(--shade),inset 0 0 0 0.5px var(--edge-hi);
+  -webkit-backdrop-filter:blur(18px) saturate(1.3);backdrop-filter:blur(18px) saturate(1.3);color:var(--ink)}
+
+/* top: brand card, search pill and tool pill float over the tree */
+body.glass #topbar{top:12px;left:12px;right:12px;padding:0;gap:10px;background:none;border:none;box-shadow:none;pointer-events:none;align-items:center}
+body.glass #topbar>*{pointer-events:auto}
+body.glass .brand{font-family:Inter,sans-serif;font-size:17px;font-weight:500;letter-spacing:-.02em;color:var(--ink);padding:7px 14px 8px;border-radius:14px;line-height:1.05}
+body.glass .brand::before{content:'Family archive';display:block;font-size:10px;font-weight:400;letter-spacing:.06em;color:var(--muted);margin-bottom:2px}
+body.glass .search{max-width:300px}
+body.glass #search{border-radius:20px;padding:9px 14px;font-family:Inter,sans-serif;font-size:13px;color:var(--ink)}
+body.glass #search::placeholder{color:var(--muted)}
+body.glass #results{top:42px;background:var(--glass-strong);border:0.5px solid var(--edge);border-radius:14px;box-shadow:var(--shade);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+body.glass #results li:hover,body.glass #results li.sel{background:var(--hover)}
+body.glass #results small.rel{color:var(--accent);opacity:1}
+body.glass #results li.more:hover{background:none}
+body.glass .tools{gap:2px;padding:4px;border-radius:20px}
+body.glass .tools button{font-family:Inter,sans-serif;font-size:12.5px;padding:6px 11px;border-radius:16px;border:none;background:transparent;color:var(--ink)}
+body.glass .tools button:hover{background:var(--hover)}
+body.glass .tools button.on{background:var(--chip);color:var(--chip-ink)}
+body.glass #btnTheme{color:var(--muted)}
+body.glass #viewas{background:var(--glass);border:0.5px solid var(--accent);color:var(--ink);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+body.glass #viewas b{color:var(--ink)}
+body.glass #viewas button{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+
+/* docks become floating cards below the top bar */
+body.glass #legend,body.glass #arrlist,body.glass #listview{top:calc(var(--top) + 22px);left:12px;bottom:12px;width:292px;border-radius:18px;background:var(--glass-strong)}
+body.glass #listview{width:340px}
+body.glass #listview h2{font-family:Inter,sans-serif;font-weight:500;letter-spacing:-.01em}
+body.glass #listview h3{font-family:Inter,sans-serif;font-weight:500;letter-spacing:.05em;font-size:11px}
+body.glass #listview button.lv-p:hover,body.glass #listview details.lv-fam>summary:hover{background:var(--hover)}
+body.glass #listview .lv-sub{border-left-color:var(--hair)}
+body.glass #listview .lv-x,body.glass #listview .lv-back{border:0.5px solid var(--hair)}
+body.glass #listview .lv-y{color:var(--muted);opacity:1}
+body.glass.nogl #listview{top:0;left:0;right:0;bottom:0;width:auto;border-radius:0}
+body.glass #legend h3,body.glass #help h3{font-family:Inter,sans-serif;font-weight:500;letter-spacing:.05em;color:var(--accent);font-size:11px}
+body.glass #legend .keys td{border-bottom:0.5px solid var(--hair)}
+body.glass #legend .keys td:first-child,body.glass #help td:first-child{color:var(--ink);font-weight:500}
+body.glass .dot.big{background:var(--core)}
+body.glass .dot.small{background:var(--muted)}
+body.glass .hint{color:var(--muted);opacity:1}
+body.glass #arrlist h3{font-family:Inter,sans-serif;font-weight:500;letter-spacing:-.01em;color:var(--ink)}
+body.glass #arrlist .arow{border-bottom:0.5px solid var(--hair)}
+body.glass #arrlist .arow:hover{background:var(--hover)}
+body.glass #arrlist .arow b{color:var(--accent)}
+
+/* person page: a floating card; the era paper inside is kept */
+body.glass #panel{top:calc(var(--top) + 22px);right:12px;bottom:12px;width:min(470px,calc(100vw - 24px));border-radius:20px;box-shadow:var(--shade);border:0.5px solid var(--edge)}
+body.glass #panelClose{border:0.5px solid var(--rule);font-family:Inter,sans-serif}
+
+/* right-hand view stack */
+body.glass #views{top:calc(var(--top) + 22px);right:calc(var(--rw) + 20px);gap:6px}
+body.glass #views>button{width:54px;border-radius:14px;font-family:Inter,sans-serif;font-size:12px;padding:7px 0;color:var(--ink)}
+body.glass #views>button:hover{background:var(--glass-strong)}
+body.glass #views button[data-v="fit"]{border-color:var(--edge)}
+body.glass #views .relslider,body.glass #views .sharedbox{width:54px;border-radius:16px}
+body.glass #views .rs-cap{color:var(--accent);font-family:Inter,sans-serif;font-weight:500;letter-spacing:.04em;text-transform:none;font-size:10.5px}
+body.glass #views .rs-end{color:var(--muted);opacity:1}
+body.glass #relRange{accent-color:var(--accent)}
+body.glass #relLabel{border-radius:12px}
+body.glass #relLabel b{color:var(--ink)}
+body.glass #views .sharedbox button{background:transparent;border:0.5px solid var(--hair);color:var(--ink);border-radius:10px;font-family:Inter,sans-serif}
+body.glass #views .sharedbox button.on{background:var(--chip);color:var(--chip-ink);border-color:var(--chip)}
+
+/* generation ruler: small frosted tags */
+body.glass .rcap{font-family:Inter,sans-serif;font-size:11px;color:var(--ink);border-radius:10px;border-left:0.5px solid var(--edge);padding:1px 9px}
+body.glass .rcap span{color:var(--muted);opacity:1}
+
+/* timeline */
+body.glass #timeline{border-radius:18px;padding:10px 18px}
+body.glass .yearlabel{font-family:Inter,sans-serif;font-weight:500;letter-spacing:-.02em;color:var(--ink)}
+body.glass #yearctx .ev b{color:var(--accent)}
+body.glass .ll-head b,body.glass .ll-name{color:var(--ink);text-shadow:none}
+body.glass #yearaxis .ya-track{background:var(--hair)}
+body.glass #yearaxis .ya-thumb{background:var(--accent);color:var(--accent-ink);font-family:Inter,sans-serif;font-weight:500}
+body.glass #yearaxis.drag .ya-thumb{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 30%,transparent)}
+body.glass #yearaxis span{color:var(--muted);opacity:1}
+body.glass .ll-row:hover{background:var(--hover)}
+body.glass .ll-row.me .ll-bar{outline-color:var(--ink)}
+
+/* names on the tree */
+body.glass .lbl{color:var(--lbl-ink)}
+body.glass .lbl .in{background:var(--lbl-bg);border:0.5px solid var(--lbl-edge);border-radius:8px;text-shadow:none;box-shadow:0 1px 4px rgba(0,0,0,.08);padding:0 7px}
+/* no backdrop blur on names: hundreds of blurred boxes are costly to draw on weaker graphics, and the background is nearly opaque anyway */
+body.glass .lbl.direct{color:var(--lbl-ink);font-weight:500}
+body.glass .lbl.direct .in{border-color:var(--lbl-edge)}
+body.glass .lbl.mf .in{color:var(--gold);border-color:var(--gold-edge)}
+body.glass .lbl.star .in:not(.card)::before,body.glass .lbl.star .in.card b::before{color:var(--star)}
+body.glass .lbl.hot{color:var(--lbl-ink)}
+body.glass .lbl.hot .in{border:1px solid var(--accent);box-shadow:0 2px 10px rgba(0,0,0,.12)}
+body.glass .lbl.ghost .in{border-style:dashed;border-color:var(--hair)}
+body.glass .lbl .in.card{background:var(--glass-strong);border:0.5px solid var(--edge);border-radius:12px;box-shadow:var(--shade)}
+body.glass .lbl .in.card b{color:var(--ink)}
+body.glass .lbl .in.card img{border:0.5px solid var(--edge);border-radius:6px}
+body.glass .lbl .in.card i{color:var(--accent)}
+body.glass .arr{background:var(--lbl-bg);color:var(--ink);border:0.5px solid var(--gold-edge)}
+body.glass .arr.mini{background:none;border:none;color:var(--gold);font-size:10px;opacity:.6;font-variant-emoji:text;font-family:'Segoe UI Symbol',Inter,sans-serif}
+body.glass .arr.lit{color:var(--accent);text-shadow:none}
+body.glass #zoombox{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+
+/* small floating things */
+body.glass #tip{border-radius:12px}
+body.glass #toast{border-radius:20px;border:0.5px solid var(--accent)}
+body.glass #loading,body.glass #spinner{font-family:Inter,sans-serif;color:var(--ink)}
+body.glass #loading{background:var(--bg)}
+body.glass #spinner{background:color-mix(in srgb,var(--bg) 65%,transparent)}
+body.glass #loading .ring,body.glass #spinner .ring{border-color:var(--hair);border-top-color:var(--accent);border-right-color:var(--accent)}
+body.glass #help{background:rgba(0,0,0,.35)}
+body.glass #help .box{background:var(--glass-strong);border:0.5px solid var(--edge);border-radius:20px;box-shadow:var(--shade);color:var(--ink);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+body.glass #help h2{font-family:Inter,sans-serif;font-weight:500;letter-spacing:-.02em;color:var(--ink)}
+body.glass #help td{border-bottom:0.5px solid var(--hair)}
+body.glass #help .scheme{background:var(--hover);border:0.5px solid var(--hair);border-radius:12px}
+body.glass #help .x{background:transparent;border:0.5px solid var(--hair);color:var(--ink)}
+
+/* fly-the-line caption */
+body.glass #flycap{border-radius:18px;border-color:var(--edge)}
+body.glass #flycap .fc-step{color:var(--accent);font-family:Inter,sans-serif;text-transform:none;letter-spacing:.04em}
+body.glass #flycap .fc-name{color:var(--ink);font-family:Inter,sans-serif;font-weight:500;letter-spacing:-.02em}
+body.glass #flycap button{background:transparent;border:0.5px solid var(--hair);color:var(--ink);border-radius:10px;font-family:Inter,sans-serif}
+body.glass #flycap button:hover{background:var(--hover)}
+body.glass #flycap button[data-fly="stop"]{border-color:var(--accent);color:var(--accent)}
+
+/* family chart and map */
+body.glass #chart{border-radius:18px;background:var(--glass-strong)}
+body.glass .chartbar,body.glass .mapbar{border-bottom:0.5px solid var(--hair)}
+body.glass .chartbar b,body.glass .mapbar b{font-family:Inter,sans-serif;font-weight:500;color:var(--ink);font-size:15px}
+body.glass .chartbar button,body.glass .mapbar button{background:transparent;border:0.5px solid var(--hair);color:var(--ink)}
+body.glass .clines line{stroke:var(--muted)}
+body.glass .clines .marr{stroke:var(--accent)}
+body.glass .crow{color:var(--accent);text-transform:none;letter-spacing:.04em}
+body.glass .cbox{background:var(--lbl-bg);border:0.5px solid var(--hair);border-left:4px solid #888}
+body.glass .cbox:hover{border-color:var(--accent)}
+body.glass .cbox b,body.glass .cbox.direct b{color:var(--ink)}
+body.glass .cbox.me{background:var(--glass-strong);border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 30%,transparent)}
+body.glass .cbox.unknown{color:var(--muted);border-color:var(--hair)}
+body.glass #map{top:calc(var(--top) + 22px);left:calc(var(--lw) + 12px);right:calc(var(--rw) + 12px);bottom:12px;border-radius:18px;overflow:hidden;background:var(--bg);border:0.5px solid var(--edge);box-shadow:var(--shade)}
+body.glass #map .mapbar{background:var(--glass-strong)}
+body.glass #mapCanvas,body.glass .leaflet-container{background:var(--bg);font-family:Inter,sans-serif}
+body.glass #mapKey{background:var(--glass-strong);border:0.5px solid var(--edge);border-radius:12px;color:var(--ink)}
+body.glass .leaflet-tooltip.mtip{background:var(--glass-strong);color:var(--ink);border:0.5px solid var(--edge)}
+body.glass .leaflet-popup-content-wrapper,body.glass .leaflet-popup-tip{background:var(--glass-strong);color:var(--ink);border:0.5px solid var(--edge)}
+body.glass .mpop b{color:var(--ink)}
+body.glass .mpop .mmeta,body.glass .mpop .mlink{color:var(--accent)}
+body.glass .leaflet-container a.leaflet-popup-close-button{color:var(--ink)}
+body.glass .leaflet-control-attribution{background:var(--glass-strong)!important;color:var(--muted)!important}
+body.glass .leaflet-control-attribution a{color:var(--accent)!important}
+body.glass .mstop{background:var(--accent);border-color:var(--bg);color:var(--accent-ink);font-family:Inter,sans-serif}
+
+@media (max-width:700px){body.glass #legend,body.glass #arrlist,body.glass #listview{left:0;right:0;width:auto;border-radius:18px 18px 0 0;bottom:0}body.glass #panel{right:0;width:100vw;border-radius:18px 18px 0 0;bottom:0}
+  body.glass #search{font-size:16px}} /* 16px or more, or iOS Safari zooms the page when the box is tapped */
+
+/* person pages follow the theme (the per-generation era styling is switched off) */
+body.glass.light{--p-bg:rgba(255,255,255,.94);--p-ink:#111;--p-rule:rgba(0,0,0,.14);--p-link:#111;--p-link-hi:#d7261e;--p-tint:rgba(0,0,0,.035)}
+body.glass.night{--p-bg:rgba(28,34,44,.94);--p-ink:#eef1f5;--p-rule:rgba(255,255,255,.14);--p-link:#eef1f5;--p-link-hi:#f2a93b;--p-tint:rgba(255,255,255,.05)}
+body.glass #panel{--paper:var(--p-bg);--ink:var(--p-ink);--rule:var(--p-rule);background:var(--p-bg);background-image:none;color:var(--p-ink);
+  -webkit-backdrop-filter:blur(20px) saturate(1.3);backdrop-filter:blur(20px) saturate(1.3);font-family:Georgia,'Libre Baskerville',serif}
+body.glass #panel #panelBody{border:none;outline:none;margin:0;padding:18px 26px 40px}
+body.glass #panel h1,body.glass #panel h2,body.glass #panel h3{font-family:Inter,sans-serif;font-weight:500;letter-spacing:-.02em;color:var(--p-ink)}
+body.glass #panel h1{font-size:28px}
+body.glass #panel h2{font-size:15px;letter-spacing:-.01em;border-bottom:0.5px solid var(--p-rule);margin-top:24px}
+body.glass #panel .era{font-family:Inter,sans-serif;letter-spacing:.05em;text-transform:none;font-size:11px;color:var(--accent);opacity:1}
+body.glass #panel .dates{font-family:Inter,sans-serif;font-size:13px;color:var(--muted);opacity:1}
+body.glass #panel .short{font-size:16.5px}
+body.glass #panel a,body.glass #panel button.link{color:var(--p-link);text-decoration:underline;text-decoration-color:var(--p-rule);text-underline-offset:2px}
+body.glass #panel a:hover,body.glass #panel button.link:hover{color:var(--p-link-hi);text-decoration-color:currentColor}
+body.glass #panel .grade{font-family:Inter,sans-serif;border:0.5px solid var(--p-rule);letter-spacing:.03em}
+body.glass #panel h1 .star{color:var(--star)}
+body.glass #panel .notable{border-left:2px solid var(--star);background:var(--p-tint);border-radius:0}
+body.glass #panel .kin{border:0.5px solid var(--p-rule);border-radius:12px;background:var(--p-tint)}
+body.glass #panel .kinname{font-family:Inter,sans-serif;font-weight:500}
+body.glass #panel .pnav button,body.glass #panel .ptools button,body.glass #panel .flybtn{font-family:Inter,sans-serif;border:0.5px solid var(--p-rule);background:transparent;color:var(--p-ink);border-radius:14px}
+body.glass #panel .pnav button:hover:not([disabled]),body.glass #panel .ptools button:hover,body.glass #panel .flybtn:hover{background:var(--p-tint)}
+body.glass #panel td,body.glass #panel th{border:0.5px solid var(--p-rule)}
+body.glass #panel .arrival{border:0.5px dashed var(--p-rule);border-radius:12px}
+body.glass #panel .docs img{border:0.5px solid var(--p-rule);border-radius:6px}
+body.glass #panel .photo img{border:none;border-radius:10px;box-shadow:none;transform:none;filter:none}
+body.glass #panel summary{color:var(--muted);opacity:1;font-family:Inter,sans-serif;font-size:13px}
+body.glass #panelClose{background:var(--p-bg);color:var(--p-ink);border:0.5px solid var(--p-rule)}
+
+/* one typeface on the tree too: the era fonts on name labels are switched off */
+body.glass .lbl,body.glass .lbl .in.card b,body.glass .arr{font-family:Inter,system-ui,sans-serif;font-weight:400}
+body.glass .lbl.direct{font-weight:500}
+
