@@ -8,6 +8,44 @@ if (!D || !D.people || !D.families) throw new Error('data.js did not load');
 const P = D.people, F = D.families;
 const arr = x => x == null ? [] : (Array.isArray(x) ? x : [x]);
 const ids = Object.keys(P);
+/* Living relatives: a year of birth, their family and the short story made from those; no full dates, homes, work,
+   records-index notes or research lists. The tree file keeps everything; this is what the pages may show. */
+const alive = {};
+(function () {
+  const Y = new Date().getFullYear(), by = id => (P[id] && P[id].by) || 0, fam = l => arr(l).map(f => F[f]).filter(Boolean);
+  if (D.living) D.living.forEach(id => { if (P[id]) alive[id] = 1; }); // the shared copy: worked out, and the details left out, when it was built
+  else ids.forEach(id => {
+    const p = P[id]; if (p.dead || p.dy) return;
+    if (p.by) { if (p.by >= Y - 100) alive[id] = 1; return; }
+    const ys = [0, ...[...arr(p.events), ...fam(p.fams).flatMap(f => arr(f.events))].flatMap(e => (String(e.date || '').match(/\b\d{4}\b/g) || []).map(Number))].filter(Boolean); if (ys.length && Math.max(...ys) >= Y - 75 && Math.min(...ys) >= Y - 90) { alive[id] = 1; return; } // no dates of their own, but in the records within a lifetime
+    const up = fam(p.famc), mine = fam(p.fams), has = (l, y) => l.some(x => x !== id && by(x) >= y);
+    if (has(up.flatMap(f => [f.husb, f.wife]), Y - 130) || has(up.flatMap(f => arr(f.children)), Y - 110) || has(mine.flatMap(f => [f.husb, f.wife]), Y - 110) || has(mine.flatMap(f => arr(f.children)), Y - 80)) alive[id] = 1;
+  });
+  const year = d => (String(d || '').match(/\b(?:18|19|20)\d\d\b/) || [''])[0], town = s => { const w = window.TreeFormat.placeShort(s), l = String(s || '').split(',').map(x => x.trim()).filter(Boolean), i = l.indexOf(w); return i < 0 ? '' : l.slice(i).join(', '); };
+  const photo = m => /^media\/photos\//.test(m.file) && !/letter|telegram|obituar|newspaper|certificate|register|census|index\b|sticky|\bnote\b/i.test(m.title || '');
+  const bare = e => ({ tag: e.tag, type: '', val: '', date: year(e.date), place: town(e.place), cause: '', notes: [], sources: [] });
+  Object.keys(alive).forEach(id => {
+    const p = P[id];
+    p.events = arr(p.events).filter(e => /^(BIRT|CHR|BAPM|ADOP)$/.test(e.tag)).map(bare);
+    p.media = arr(p.media).filter(photo);
+    p.notes = arr(p.notes).filter(n => /^NOTABLE:/i.test(n)); p.summary = p.gradeText = p.narrative = p.sketch = '';
+  });
+  Object.values(F).forEach(f => { if (alive[f.husb] || alive[f.wife]) { f.events = arr(f.events).filter(e => e.tag === 'MARR').map(bare); f.notes = []; f.media = arr(f.media).filter(photo); } });
+  arr(D.places).forEach(pl => { pl.people = arr(pl.people).filter(id => !alive[id]); });
+})();
+// the stories put together from the records come later (stories.js): for the living, birth, parents, marriage and children only
+addEventListener('DOMContentLoaded', () => {
+  const S = window.TREE_STORIES || {}, yes = /\b(born|birth|father|mother|parents|married|marriage|child|children|son|daughter|sons|daughters|brother|sister|siblings)\b/i, no = /\b(degree|education|school|college|university|worked|occupation|appears? as|found in the records|crossed|lived|resid|address|moved|obituary|served)\b/i;
+  Object.keys(alive).forEach(id => { if (S[id]) S[id] = S[id].split(/\n\n+/).map(t => t.split(/(?<!\b(?:[A-Z]|Jr|Sr|St|Mrs|Mr|Dr)\.)(?<=\.)\s+(?=[A-Z])/).filter(x => yes.test(x) && !no.test(x)).join(' ')).filter(Boolean).join('\n\n'); });
+});
+// "bapt. 1551 · bur. 1624" when a birth or a death itself is not recorded, before giving up with "dates unknown"
+(function () {
+  const M = window.TreeFormat, say = (w, e) => { const s = e ? [M.fmtDate(e.date), M.placeShort(e.place)].filter(Boolean).join(', ') : ''; return s ? w + s : ''; };
+  M.lifeLine = p => {
+    const ev = arr(p.events), one = tags => { for (const [t, w] of tags) { const s = say(w, ev.find(e => e.tag === t && (e.date || e.place) && e.date !== 'Y')); if (s) return s; } return ''; };
+    return [one([['BIRT', 'b. '], ['CHR', 'bapt. '], ['BAPM', 'bapt. ']]), one([['DEAT', 'd. '], ['BURI', 'bur. ']])].filter(Boolean).join(' · ') || M.years(p) || 'dates unknown';
+  };
+})();
 const media = f => window.TreeMediaSrc(f); // locked copy: pictures are decrypted by the loader
 // extras.js (map, fly-along, family chart, lifelines, picture export) listens for these
 const hooks = {};
@@ -35,7 +73,7 @@ const pediTag = (c, p) => { const v = pediOf(c, p); return v ? ` <small class="p
 // address, then the choice remembered in this browser, then the tree's own root (Maxwell). Changing it later
 // recomputes everything below and morphs the tree into the new shape (see setRoot).
 const HOME_ROOT = D.root || 'I1';
-let savedRoot = null; try { savedRoot = localStorage.getItem('treeRoot'); } catch (err) { /* private window */ }
+let savedRoot = null; try { savedRoot = localStorage.getItem('trialRoot'); } catch (err) { /* private window */ }
 const urlRoot = new URLSearchParams(location.search).get('root');
 let ROOT = [urlRoot, savedRoot, HOME_ROOT].find(x => x && P[x]);
 const gen = {}, line = {}, direct = new Set(), frac = {}, from = {}, hop = {}; // hop: steps from the direct line (0 on it)
@@ -44,11 +82,11 @@ const DEFAULT_LINE_NAME = { moore: "Father's father's line", lasher: "Father's m
 // viewed from the front: father's lines on the left (Lasher behind Moore), mother's on the right (Mee in front of Nichols)
 const Q0 = { moore: 135, lasher: 225, mee: 45, nichols: 315, pat: 180, mat: 0, root: 90 }, Q = {};
 const SPREAD = 84, SP = {};
-const kinCache = {};
+const kinCache = {}, spouseUp = {};
 let rootUp = new Map();
 // Shared ancestors (reached through more than one line): drawn once ("Once"), or once per line ("Per line"), where
 // every extra line ends at its own copy (GH) instead of crossing the cone to the main sphere
-let REPEAT = false; try { REPEAT = localStorage.getItem('treeRepeat') === '1'; } catch (err) { /* ignore */ }
+let REPEAT = false; try { REPEAT = localStorage.getItem('trialRepeat') === '1'; } catch (err) { /* ignore */ }
 // a link to a view (see syncURL) may say which: ?shared=line or ?shared=once (not saved in the browser)
 const URLQ = new URLSearchParams(location.search);
 if (URLQ.get('shared') === 'line') REPEAT = true; else if (URLQ.get('shared') === 'once') REPEAT = false;
@@ -56,7 +94,7 @@ const GH = [], ghostLink = {}; // GH: {gid, base, child, gen, line, f}; ghostLin
 const baseOf = x => (x && x.includes('~')) ? x.split('~')[0] : x;
 const surnameOf = id => P[id].sur || String(P[id].name || '').replace(/,?\s+(Jr\.?|Sr\.?|II|III|IV)$/i, '').split(' ').pop();
 function computeRelations() {
-  [gen, line, frac, from, hop, GP, SIDE, SP, kinCache, ghostLink].forEach(o => Object.keys(o).forEach(k => delete o[k]));
+  [gen, line, frac, from, hop, GP, SIDE, SP, kinCache, spouseUp, ghostLink].forEach(o => Object.keys(o).forEach(k => delete o[k]));
   GH.length = 0;
   direct.clear(); Object.assign(LINE_NAME, DEFAULT_LINE_NAME); Object.assign(Q, Q0);
 // The four lines used for the layout. Start from the centre person's four grandparents; where a grandparent is
@@ -221,43 +259,76 @@ function linePath(id, via, depth) {
   const rest = walk(via, depth - 1);
   return rest ? [id, ...rest] : null;
 }
-// {name, a: common ancestor, d1, d2, path:[ROOT ... a ... id], spouseOf}
+// the nearest blood relationship between the person `ups` was worked out for (upTree) and `id`: the common ancestor and
+// the steps up and down, or null
+function nearest(ups, up) {
+  let best = null;
+  up.forEach((v, a) => { const u = ups.get(a); if (u && (!best || u.d + v.d < best.d1 + best.d2)) best = { a, d1: u.d, d2: v.d }; });
+  return best;
+}
+// the people from someone up to the common ancestor a and down to id (both ends included)
+function chainThrough(ups, up, a, id) {
+  const o = []; for (let x = a; x; x = ups.get(x).via) o.push(x); o.reverse();
+  for (let x = a; x !== id;) { x = up.get(x).via; o.push(x); }
+  return o;
+}
+// what `id` is to the person they married: "husband", "wife" or "spouse"; "former" when a divorce is recorded
+function spouseWord(id, of) {
+  const f = fams(id).find(x => F[x].husb === of || F[x].wife === of), div = f && arr(F[f].events).some(e => e.tag === 'DIV');
+  return (div ? 'former ' : '') + ({ M: 'husband', F: 'wife' }[sexOf(id)] || 'spouse');
+}
+// How someone is related to the person at the centre:
+// {name, a: common ancestor, d1, d2, path:[ROOT ... a ... id], spouseOf, bySpouse, also}
+// The closest relationship is the one named: a husband is "your husband" even if he is also a 7th cousin (that is
+// kept in `also`), and an aunt's husband is that before he is a distant cousin.
 function kin(id) {
   if (kinCache[id] !== undefined) return kinCache[id];
+  if (id === ROOT) return (kinCache[id] = { name: 'you', path: [ROOT] });
   kinCache[id] = null; // guard: two in-laws married to each other must not ask each other forever
-  let res = null;
-  if (id === ROOT) res = { name: 'you', path: [ROOT] };
-  else {
-    const up = upTree(id); let best = null;
-    up.forEach((v, a) => { if (rootUp.has(a)) { const d1 = rootUp.get(a).d, d2 = v.d; if (!best || d1 + d2 < best.d1 + best.d2) best = { a, d1, d2 }; } });
-    if (best) {
-      const down = []; let x = best.a; while (x && x !== ROOT) { down.push(x); x = rootUp.get(x).via; } // a .. child-of-root
-      const mine = []; x = best.a; while (x && x !== id) { x = up.get(x).via; if (x) mine.push(x); }     // .. id
-      const downR = down.slice().reverse(); // child-of-root .. a (reverse() would change down in place)
-      const path = best.a === id ? [ROOT, ...downR] : [ROOT, ...downR, ...mine];
-      // the chain runs parent to child at every step; one adoptive step makes the whole relationship one by adoption
-      const adopted = path.some((x, i) => i > 0 && (pediOf(path[i - 1], x) || pediOf(x, path[i - 1])));
-      res = { name: kinName(best.d1, best.d2, sexOf(id)) + (adopted ? ' (by adoption)' : ''), a: best.a, d1: best.d1, d2: best.d2, path, adopted };
-    } else {
-      // not a blood relative: show the nearest blood relative they married
-      const sp = spouses(id).map(s => ({ s, k: kin(s) })).filter(o => o.k && o.k.name !== 'you').sort((a, b) => a.k.path.length - b.k.path.length)[0];
-      if (sp) res = { name: `${{ M: 'husband', F: 'wife' }[sexOf(id)] || 'spouse'} of your ${sp.k.name}`, spouseOf: sp.s, path: [...sp.k.path, id] };
-      else if (spouses(id).includes(ROOT)) res = { name: 'your spouse', path: [ROOT, id] };
-      else {
-        // a stepchild: their parent married a blood relative (e.g. children of an earlier marriage)
-        for (const p of parents(id)) {
-          const st = spouses(p).map(s => ({ s, k: kin(s) })).find(o => o.k && !o.k.spouseOf && o.k.name !== 'you');
-          if (st) { res = { name: `${{ M: 'stepson', F: 'stepdaughter' }[sexOf(id)] || 'stepchild'} of your ${st.k.name}`, spouseOf: st.s, path: [...st.k.path, p, id] }; break; }
-        }
-      }
+  const up = upTree(id), sx = sexOf(id), B = nearest(rootUp, up);
+  let blood = null;
+  if (B) {
+    const path = chainThrough(rootUp, up, B.a, id);
+    // the chain runs parent to child at every step; one adoptive step makes the whole relationship one by adoption
+    const adopted = path.some((x, i) => i > 0 && (pediOf(path[i - 1], x) || pediOf(x, path[i - 1])));
+    blood = { name: kinName(B.d1, B.d2, sx) + (adopted ? ' (by adoption)' : ''), a: B.a, d1: B.d1, d2: B.d2, path, adopted };
+    if (rootUp.has(id) || B.d1 + B.d2 <= 10) if (!spouses(ROOT).includes(id)) return (kinCache[id] = blood);
+  }
+  // by marriage: ROOT's own husband or wife; that person's blood relatives; the husband or wife of a blood relative
+  let near = null; const offer = (r, steps) => { if (!near || steps < near.steps) near = Object.assign(r, { steps }); };
+  if (spouses(ROOT).includes(id)) offer({ name: spouseWord(id, ROOT), bySpouse: true, path: [ROOT, id] }, 1);
+  spouses(ROOT).forEach(s => {
+    const us = spouseUp[s] || (spouseUp[s] = upTree(s)), b = s !== id && nearest(us, up);
+    if (b) offer({ name: `${spouseWord(s, ROOT)}’s ${kinName(b.d1, b.d2, sx)}`, bySpouse: true, path: [ROOT, ...chainThrough(us, up, b.a, id)] }, 1 + b.d1 + b.d2);
+  });
+  spouses(id).forEach(s => {
+    if (s === ROOT) return;
+    const us = upTree(s), b = nearest(rootUp, us);
+    if (b) offer({ name: `${spouseWord(id, s)} of your ${kinName(b.d1, b.d2, sexOf(s))}`, spouseOf: s, path: [...chainThrough(rootUp, us, b.a, s), id] }, 1 + b.d1 + b.d2);
+    spouses(ROOT).forEach(r => { // "husband of your wife's sister"
+      if (r === s || r === id) return;
+      const ur = spouseUp[r] || (spouseUp[r] = upTree(r)), c = nearest(ur, us);
+      if (c) offer({ name: `${spouseWord(id, s)} of your ${spouseWord(r, ROOT)}’s ${kinName(c.d1, c.d2, sexOf(s))}`, spouseOf: s, path: [ROOT, ...chainThrough(ur, us, c.a, s), id] }, 2 + c.d1 + c.d2);
+    });
+  });
+  if (blood && !(near && near.steps * 2 <= B.d1 + B.d2)) return (kinCache[id] = blood);
+  if (blood) near.also = blood.name;
+  if (!near) {
+    // further out: married to a relative by marriage, or a stepchild (their parent married a relative)
+    const sp = spouses(id).map(s => ({ s, k: kin(s) })).filter(o => o.k && o.k.name !== 'you').sort((a, b) => a.k.path.length - b.k.path.length)[0];
+    if (sp) near = { name: `${spouseWord(id, sp.s)} of ${yourKin(sp.k)}`, spouseOf: sp.s, path: [...sp.k.path, id] };
+    else for (const p of parents(id)) {
+      const st = spouses(p).map(s => ({ s, k: kin(s) })).find(o => o.k && !o.k.spouseOf && o.k.name !== 'you');
+      if (st) { near = { name: `${{ M: 'stepson', F: 'stepdaughter' }[sx] || 'stepchild'} of ${yourKin(st.k)}`, spouseOf: st.s, path: [...st.k.path, p, id] }; break; }
     }
   }
-  return (kinCache[id] = res);
+  return (kinCache[id] = near);
 }
-
+// "your aunt", but "husband of your aunt" (not "your husband of your aunt")
+function yourKin(k) { return k.spouseOf ? k.name : 'your ' + k.name.replace(/^your /, ''); }
 /* ---------- eras ---------- */
 const ERAS = [
-  { to: 1700, c: 'e1', label: '1600s' }, { to: 1790, c: 'e2', label: '1700s' }, { to: 1850, c: 'e3', label: 'early 1800s' },
+  { to: 1400, c: 'e1', label: 'Middle Ages' }, { to: 1500, c: 'e1', label: '1400s' }, { to: 1600, c: 'e1', label: '1500s' }, { to: 1700, c: 'e1', label: '1600s' }, { to: 1790, c: 'e2', label: '1700s' }, { to: 1850, c: 'e3', label: 'early 1800s' },
   { to: 1900, c: 'e4', label: 'late 1800s' }, { to: 1930, c: 'e5', label: 'early 1900s' }, { to: 1960, c: 'e6', label: 'mid 1900s' },
   { to: 1990, c: 'e7', label: 'late 1900s' }, { to: 99999, c: 'e8', label: 'today' }];
 function estYear(id) { const p = P[id]; return p.by || (p.dy ? p.dy - 60 : 1991 - 29 * gen[id]); }
@@ -278,98 +349,329 @@ Object.keys(placesBy).forEach(pid => {
   const list = placesBy[pid];
   const o = list.find(p => p.type === 'origin');
   if (!o) return;
-  arrival[pid] = { origin: o, port: list.find(p => p.type === 'port'), settle: list.find(p => p.type === 'settlement') };
+  const over = t => list.find(p => p.type === t && parseFloat(p.lon) < -30) || null;
+  arrival[pid] = { origin: o, port: list.find(p => p.type === 'port'), settle: over('settlement') || list.find(p => p.type === 'settlement'), us: over('port') || over('settlement') }; // us: a landing or a first home on this side of the ocean; without one nothing says they came
+  // the year: their own (an immigration date, or the Mayflower's); failing that the first year of a small settlement ("by"); a
+  // harbour or a town that many came through has only its own dates, which say nothing about one person
+  const said = arr(P[pid].events).filter(e => /^(IMMI|EMIG)$/.test(e.tag)).map(e => +(String(e.date || '').match(/\b1[5-9]\d\d\b/) || [0])[0]).find(Boolean), first = over('port') || over('settlement');
+  Object.assign(arrival[pid], said ? { y: said, by: '' } : /Mayflower/.test(o.name) ? { y: 1620, by: '' } : first && arr(first.people).length < 7 && +first.y1 ? { y: +first.y1, by: 'by ' } : { y: 0, by: '' });
+  if (parseFloat(o.lon) < -30 || /, (?:[A-Z][a-z.]+ Co\., )?(?:NY|NJ|CT|MA|PA|VA|MD|RI|DE|Maryland)$/.test(o.name)) { arrival[pid].us = null; arrival[pid].here = true; } // moved within America
 });
+
+/* ---------- how much is shown, and folding relatives into families ----------
+   The Relatives slider decides who is included; the room on the screen decides how much detail they get. One step
+   out (brothers, sisters, wives and husbands) everyone is drawn as themselves. From two steps out, whatever hangs from an ancestor is folded into one
+   bubble ("Moses Jared's family, 754"), which opens into a space of its own when clicked or zoomed into. */
+const STEP_FOLD = 2;  // folding starts at this many steps out
+const FEW = 150;      // ... unless there are only this many relatives, who fit as they are
+const BUDGET = () => (innerWidth <= 820 || innerHeight <= 500) ? 16 : 60;    // about how many people an opened family shows at once; the rest stay in smaller bubbles
+const TINY = 3;       // a bubble of this many or fewer is drawn as the people themselves
+let relLimit = 99;
+try { const v = parseInt(localStorage.getItem('trialRel'), 10); if (v >= 0) relLimit = v >= 7 ? 99 : v; } catch (err) { /* ignore */ } // 0-6 or 99; anything else = everyone
+let userRel = relLimit; // the setting in Maxwell's own view (the one saved), put back when the view returns to him
+if (ROOT !== HOME_ROOT) relLimit = autoRelLevel(); // opened as someone else (?root= or remembered): their own level
+// a link to a view may give the Relatives level (?rel=0 to 6, or all); it is used, not saved
+{ const u = URLQ.get('rel'); if (u === 'all') relLimit = 99; else if (/^[0-6]$/.test(u || '')) relLimit = +u; }
+const hiddenRel = x => { const id = baseOf(x); return !direct.has(id) && (hop[id] == null ? 99 : hop[id]) > relLimit; };
+
+let openFam = null;       // {head, at}: the family opened (its ancestor), and the branch of it being looked at
+const must = new Set();   // people who have to be drawn as themselves whatever is folded (someone opened, and their chain)
+const folded = {};        // person -> the bubble they are in
+const bubbles = [], bubById = {};
+const kidsOf = {}, branchN = {}; // who hangs from whom (one step further from the direct line), and how many in all
+const relShown = new Set();      // relatives drawn as themselves
+const fan = new Set();           // those of them in the opened family
+// an ancestor couple has one family between them, under the husband's name
+const famHead = d => { if (!d || sexOf(d) !== 'F') return d; // d is empty for the few people with no known link
+  const s = spouses(d).find(x => direct.has(x) && children(x).some(c => direct.has(c) && children(d).includes(c))); return s || d; };
+const ownerOf = id => { let x = id; while (x && !direct.has(x)) x = from[x]; return x; };
+function branchMap() {
+  [kidsOf, branchN].forEach(o => Object.keys(o).forEach(k => delete o[k]));
+  const rel = ids.filter(id => !direct.has(id) && !hiddenRel(id)).sort((a, b) => hop[a] - hop[b]);
+  rel.forEach(id => { branchN[id] = 1; if (from[id]) (kidsOf[from[id]] = kidsOf[from[id]] || []).push(id); });
+  for (let i = rel.length - 1; i >= 0; i--) { const f = from[rel[i]]; if (f && branchN[f]) branchN[f] += branchN[rel[i]]; }
+  return rel;
+}
+function branchOf(x, out = []) { out.push(x); (kidsOf[x] || []).forEach(k => branchOf(k, out)); return out; }
+function foldPlan() {
+  bubbles.length = 0; [folded, bubById].forEach(o => Object.keys(o).forEach(k => delete o[k])); relShown.clear(); fan.clear();
+  const rel = branchMap();
+  if (rel.length <= FEW) openFam = null;
+  if (rel.length <= FEW || (relLimit < STEP_FOLD && !openFam)) { rel.forEach(id => relShown.add(id)); openFam = null; return; }
+  // always as themselves: aunts, uncles, first cousins and their like; and anyone who has been asked for, with their chain
+  const keep = new Set(), up = x => { while (x && !direct.has(x) && !keep.has(x)) { keep.add(x); x = from[x]; } };
+  rel.forEach(id => { if (hop[id] <= 2 && from[id] && gen[ownerOf(id)] <= 2) up(id); });
+  must.forEach(x => { if (branchN[x]) up(x); });
+  if (openFam && openFam.at) up(openFam.at);
+  const add = (anchor, heads) => {
+    const n = heads.reduce((a, k) => a + branchN[k], 0); if (!n) return;
+    if (n <= TINY) { heads.forEach(k => branchOf(k).forEach(m => relShown.add(m))); return; }
+    const b = { id: anchor + '~fam', anchor, heads, n }; bubbles.push(b); bubById[b.id] = b;
+  };
+  const hang = (anchor, list) => { // the people wanted come out; whatever else hangs from the same person stays together
+    const rest = []; list.forEach(k => { if (keep.has(k)) { relShown.add(k); hang(k, kidsOf[k] || []); } else rest.push(k); });
+    add(anchor, rest);
+  };
+  const open = b => { bubbles.splice(bubbles.indexOf(b), 1); delete bubById[b.id]; b.heads.forEach(k => { relShown.add(k); hang(k, kidsOf[k] || []); }); };
+  const fams = {}; direct.forEach(d => { if (kidsOf[d]) { const h = famHead(d); fams[h] = (fams[h] || []).concat(kidsOf[d]); } });
+  Object.keys(fams).forEach(h => hang(h, fams[h]));
+  rel.forEach(id => { if (!from[id]) relShown.add(id); }); // not connected to this person
+  // seen by someone with hardly any known ancestors, nearly everyone hangs from one person: open the biggest
+  // bubbles until the picture has parts
+  for (let k = 0; k < 80 && bubbles.length; k++) {
+    const b = bubbles.reduce((a, c) => c.n > a.n ? c : a); if (b.n < 60 || b.n < rel.length * (bubbles.length < 22 ? 0.2 : 0.25)) break; open(b);
+  }
+  if (openFam) {
+    const mine = x => famHead(ownerOf(x)) === openFam.head;
+    const inAt = b => { if (!openFam.at) return true; for (let x = b.anchor; x && !direct.has(x); x = from[x]) if (x === openFam.at) return true; return false; };
+    let count = [...relShown].filter(mine).length;
+    for (let k = 0; k < 200; k++) {
+      const c = bubbles.filter(b => mine(b.anchor) && inAt(b) && (k === 0 || count + b.heads.length <= BUDGET())).sort((a, b) => b.n - a.n)[0];
+      if (!c) break; const was = relShown.size; open(c); count += relShown.size - was;
+    }
+    relShown.forEach(x => { if (from[x] && mine(x)) fan.add(x); });
+    bubbles.forEach(b => { b.fan = mine(b.anchor); });
+    // what is lit while the family is open: all of it (or the branch), and the way from it to you
+    const lit = new Set(openFam.at ? branchOf(openFam.at) : [].concat(...(fams[openFam.head] || []).map(k => branchOf(k))));
+    for (let x = openFam.at; x && !direct.has(x); x = from[x]) lit.add(x);
+    lit.add(openFam.head); spouses(openFam.head).forEach(s => { if (direct.has(s)) lit.add(s); });
+    const k = kin(openFam.head); if (k) k.path.forEach(x => lit.add(x));
+    openFam.lit = lit; openFam.n = openFam.at ? branchN[openFam.at] : (fams[openFam.head] || []).reduce((a, x) => a + branchN[x], 0);
+  }
+  bubbles.forEach(b => {
+    b.members = [].concat(...b.heads.map(k => branchOf(k))).sort((x, y) => hop[x] - hop[y]);
+    b.members.forEach(m => { folded[m] = b.id; }); b.r = 1.3 + 0.36 * Math.sqrt(Math.min(b.n, 400)) + (b.n > 400 ? 1.2 * Math.log2(b.n / 400) : 0);
+  });
+}
 
 /* ---------- layout ---------- */
-const LAYER = 10;
 const Y2D = 2.6; // vertical stretch of the flat view
-// your generation and the ones below fan out around the centre; ancestors widen layer by layer above
-const radius = g => g > 0 ? 5 + g * 6.6 : 8 + (-g) * 3;
+// The rings are spaced for whoever is showing (ringShape): a ring is as wide as the ancestors on it need, a level with
+// many people gets more height, and the few lines that run far back beyond everyone else's are squeezed together.
+const yG = {}, rG = {}; let sparseFrom = 99; // sparseFrom: the last ring before the few lines that run far back
+const radius = g => rG[g] != null ? rG[g] : g > 0 ? 5 + g * 6.6 : 8 - g * 3;
+const yOf = g => { if (yG[g] != null) return yG[g]; const k = Object.keys(yG).map(Number), hi = Math.max(...k), lo = Math.min(...k); return g > hi ? yG[hi] + (g - hi) * 4 : yG[lo] - (lo - g) * 8; };
+function ringShape() {
+  [yG, rG].forEach(o => Object.keys(o).forEach(k => delete o[k]));
+  const nD = {}, nR = {}; let lo = -1, hi = 1;
+  direct.forEach(id => { nD[gen[id]] = (nD[gen[id]] || 0) + 1; hi = Math.max(hi, gen[id]); });
+  GH.forEach(g => { nD[g.gen] = (nD[g.gen] || 0) + 1; hi = Math.max(hi, g.gen); });
+  ids.forEach(id => { if (!direct.has(id) && !hiddenRel(id)) { lo = Math.min(lo, gen[id]); hi = Math.max(hi, gen[id]); if (relShown.has(id) && !fan.has(id)) nR[gen[id]] = (nR[gen[id]] || 0) + 1; } });
+  let dense = 6; for (let g = 7; g <= hi; g++) if ((nD[g] || 0) >= 14) dense = g; // above this only a few lines go on
+  let fLo = 1, fHi = 0; if (openFam) { const gs = [...fan].map(x => gen[x]); fLo = Math.min(...gs) - 1; fHi = Math.max(...gs, gen[openFam.head]); planFan(); }
+  const fStep = openFam ? Math.max(15, Math.min(34, openFam.plan.w / ((innerWidth <= 820 || innerHeight <= 500) ? 0.8 : 1.9) / Math.max(2, fHi - fLo))) : 0; // tall enough to fill the screen
+  const step = g => openFam ? (g > fLo && g <= fHi ? fStep : g > dense ? 1.5 : 4.5) : g > dense ? 1.9 : bubbles.length && g <= 8 ? 13 : bubbles.length ? 7 : 8.6 + Math.min(5, (nR[g] || 0) / 70); // from ring g-1 up to ring g
+  const wide = (innerWidth <= 820 || innerHeight <= 500) ? 0.7 : 1, sh = openFam ? 0.55 : 1;
+  sparseFrom = dense;
+  yG[0] = 0; rG[0] = 8;
+  for (let g = 1; g <= hi; g++) {
+    yG[g] = yG[g - 1] + step(g);
+    const prev = g === 1 ? 5 : rG[g - 1] / sh, need = (nD[g] || 0) * 3.3 * wide / (2 * Math.PI * 0.93);
+    rG[g] = sh * (g > dense ? prev + 0.5 : Math.min(prev + 17, Math.max(prev + 7, need)));
+  }
+  for (let g = -1; g >= lo; g--) { yG[g] = yG[g + 1] - step(g + 1); rG[g] = 8 - g * 3; }
+}
+// the ring width at any height between the rings
+function coneAt(y) {
+  const gs = Object.keys(yG).map(Number).filter(g => g >= 0).sort((a, b) => a - b);
+  if (y <= yG[0]) return rG[0] * 0.6;
+  for (let i = 1; i < gs.length; i++) { const a = gs[i - 1], b = gs[i]; if (y <= yG[b]) return rG[a] + (rG[b] - rG[a]) * (y - yG[a]) / (yG[b] - yG[a] || 1); }
+  return rG[gs[gs.length - 1]];
+}
 const deg = d => d * Math.PI / 180;
 // the inner edge of a relative's band: just outside the direct ring, one step further out per step from the line
-const relR = id => radius(gen[id]) * 1.14 + 2.2 * Math.min(Math.max((hop[id] || 1) - 1, 0), 6) + 1.5;
+const relR = id => radius(gen[id]) * 1.1 + 2.2 * Math.min(Math.max((hop[id] || 1) - 1, 0), 6) + 2;
 const pos = {}, target = {}, theta = {}, pos3 = {}, pos2 = {};
 let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const unwrap = t => { let u = Math.PI / 2 - t; while (u > Math.PI) u -= 2 * Math.PI; while (u < -Math.PI) u += 2 * Math.PI; return u; }; // father's side left, mother's right
 function computeLayout() {
   [pos, target, theta].forEach(o => Object.keys(o).forEach(k => delete o[k])); seed = 7;
-ids.forEach(id => {
-  const g = gen[id], ln = line[id];
-  let t = Q[ln] !== undefined ? Q[ln] : 90;
-  if (frac[id]) t += (frac[id].f - 0.5) * (SP[ln] || SPREAD);
-  if (direct.has(id) && (ln === 'pat' || ln === 'mat' || ln === 'root')) t = Q[ln];
-  if (id === ROOT) { pos[id] = { x: 0, z: 0 }; target[id] = pos[id]; theta[id] = 0; return; }
-  const r = radius(g) * (direct.has(id) ? 1 : 1.18); // relatives sit just outside the direct line
-  const tt = direct.has(id) ? t : t + (rnd() - 0.5) * 30;
-  pos[id] = { x: Math.cos(deg(tt)) * r, z: Math.sin(deg(tt)) * r };
-  if (direct.has(id)) target[id] = { x: pos[id].x, z: pos[id].z };
-});
-// Relatives always sit outside the cone of the direct line. They start at the angle of the person they hang
-// from, and each step further from the direct line (an ancestor's sibling, then that sibling's children, ...)
-// puts them one band further out, so a family fans outward from its ancestor instead of piling up.
-ids.filter(id => !direct.has(id) && from[id]).sort((a, b) => hop[a] - hop[b]).forEach(id => {
-  const a = pos[from[id]]; if (!a) return;
-  const t = Math.atan2(a.z, a.x) + (rnd() - 0.5) * 0.25, r = relR(id) * (1 + rnd() * 0.06);
-  pos[id] = { x: Math.cos(t) * r, z: Math.sin(t) * r };
-});
-
-(function relax() {
-  const byLayer = {};
-  ids.forEach(id => (byLayer[gen[id]] = byLayer[gen[id]] || []).push(id));
-  const links = [];
+  foldPlan(); ringShape();
+  const V = ids.filter(id => direct.has(id) || (relShown.has(id) && !fan.has(id))); // everyone placed on the rings
+  V.forEach(id => {
+    const g = gen[id], ln = line[id];
+    let t = Q[ln] !== undefined ? Q[ln] : 90;
+    if (frac[id]) t += (frac[id].f - 0.5) * (SP[ln] || SPREAD);
+    if (direct.has(id) && (ln === 'pat' || ln === 'mat' || ln === 'root')) t = Q[ln];
+    if (id === ROOT) { pos[id] = { x: 0, z: 0 }; target[id] = pos[id]; theta[id] = 0; return; }
+    const r = radius(g) * (direct.has(id) ? 1 : 1.18); // relatives sit just outside the direct line
+    const tt = direct.has(id) ? t : t + (rnd() - 0.5) * 30;
+    pos[id] = { x: Math.cos(deg(tt)) * r, z: Math.sin(deg(tt)) * r };
+    if (direct.has(id)) target[id] = { x: pos[id].x, z: pos[id].z };
+  });
+  // Relatives always sit outside the cone of the direct line. They start at the angle of the person they hang
+  // from, and each step further from the direct line (an ancestor's sibling, then that sibling's children, ...)
+  // puts them one band further out, so a family fans outward from its ancestor instead of piling up.
+  V.filter(id => !direct.has(id) && from[id]).sort((a, b) => hop[a] - hop[b]).forEach(id => {
+    const a = pos[from[id]]; if (!a) return;
+    const t = Math.atan2(a.z, a.x) + (rnd() - 0.5) * 0.25, r = relR(id) * (1 + rnd() * 0.06);
+    pos[id] = { x: Math.cos(t) * r, z: Math.sin(t) * r };
+  });
+  relax(V);
+  V.forEach(id => { pos3[id] = new THREE.Vector3(pos[id].x, yOf(gen[id]), pos[id].z); pos2[id] = flatOf(pos[id].x, pos[id].z, pos3[id].y); });
+  if (openFam) placeFan();
+  placeBubbles(V);
+  // people inside a bubble: a small cloud of dots, the closest relatives in the middle
+  const GA = 2 * Math.PI * 0.5698403; // these two steps fill a ball evenly
+  bubbles.forEach(b => b.members.forEach((m, i) => {
+    const c = 1 - 2 * ((i * 0.7548777) % 1), s = Math.sqrt(1 - c * c), q = b.r * 0.84 * Math.cbrt((i + 0.5) / b.n), a = i * GA;
+    pos3[m] = new THREE.Vector3(b.p3.x + Math.cos(a) * s * q, b.p3.y + c * q, b.p3.z + Math.sin(a) * s * q);
+    pos2[m] = new THREE.Vector3(b.p2.x + Math.cos(a) * s * q, b.p2.y + c * q, Math.sin(a) * s * q);
+    theta[m] = theta[b.anchor];
+  }));
+  // people the slider leaves out wait where the family they belong to joins the line, and come out of there when shown
+  ids.forEach(id => { if (!hiddenRel(id)) return; const o = ownerOf(id) || ROOT; pos3[id] = pos3[o].clone(); pos2[id] = pos2[o].clone(); theta[id] = theta[o]; });
+  // per-line copies of shared ancestors sit exactly where their own line would put them
+  GH.forEach(g => {
+    const t = deg((Q[g.line] !== undefined ? Q[g.line] : 90) + (g.f - 0.5) * (SP[g.line] || SPREAD)), r = radius(g.gen), y = yOf(g.gen);
+    pos3[g.gid] = new THREE.Vector3(Math.cos(t) * r, y, Math.sin(t) * r); pos2[g.gid] = flatOf(pos3[g.gid].x, pos3[g.gid].z, y);
+  });
+}
+function flatOf(x, z, y) { return new THREE.Vector3(unwrap(Math.atan2(z, x)) * (Math.hypot(x, z) * 0.75 + 6), y * Y2D, 0); }
+// Settle the rings: people on one ring push apart, families pull together. Everything is in flat arrays, and a grid
+// of squares one spacing wide finds each person's near neighbours, so the time grows with the number of people and
+// not with its square.
+function relax(V) {
+  const N = V.length, ix = new Map(V.map((id, i) => [id, i])), root = ix.get(ROOT);
+  const X = new Float64Array(N), Z = new Float64Array(N), TX = new Float64Array(N), TZ = new Float64Array(N), RMIN = new Float64Array(N);
+  const isD = new Uint8Array(N), hasT = new Uint8Array(N), layers = {};
+  V.forEach((id, i) => {
+    X[i] = pos[id].x; Z[i] = pos[id].z; isD[i] = direct.has(id) ? 1 : 0;
+    if (target[id]) { hasT[i] = 1; TX[i] = target[id].x; TZ[i] = target[id].z; }
+    RMIN[i] = isD[i] ? radius(gen[id]) * 0.55 : relR(id);
+    (layers[gen[id]] = layers[gen[id]] || []).push(i);
+  });
+  const LU = [], LV = [], LR = [];
+  const link = (a, b, rest) => { const u = ix.get(a), v = ix.get(b); if (u !== undefined && v !== undefined && u !== root && v !== root) { LU.push(u); LV.push(v); LR.push(rest); } };
   Object.values(F).forEach(f => {
     const ps = [f.husb, f.wife].filter(x => P[x]);
-    if (ps.length === 2) links.push([ps[0], ps[1], 2.6]);
-    arr(f.children).forEach(c => { if (P[c]) ps.forEach(p => links.push([p, c, 0.8])); });
+    if (ps.length === 2) link(ps[0], ps[1], 2.6);
+    arr(f.children).forEach(c => { if (P[c]) ps.forEach(p => link(p, c, 0.8)); });
   });
+  const MIN = 4.4, SIDE_N = 256, HALF = SIDE_N / 2; // people beyond the grid's edge share its outermost squares
+  const head = new Int32Array(SIDE_N * SIDE_N).fill(-1), next = new Int32Array(N), cell = new Int32Array(N);
+  const sq = v => { const k = Math.floor(v / MIN) + HALF; return k < 0 ? 0 : k >= SIDE_N ? SIDE_N - 1 : k; };
+  const push = (i, j) => {
+    let dx = X[i] - X[j], dz = Z[i] - Z[j]; const q = dx * dx + dz * dz;
+    if (q >= MIN * MIN) return;
+    const d = Math.sqrt(q) || 0.01, k = (MIN - d) / 2 * 0.6 / d, wa = isD[i] ? 0.25 : 1, wb = isD[j] ? 0.25 : 1;
+    dx *= k; dz *= k; X[i] += dx * wa; Z[i] += dz * wa; X[j] -= dx * wb; Z[j] -= dz * wb;
+  };
+  const Ls = Object.values(layers);
   for (let it = 0; it < 320; it++) {
     const cool = 1 - it / 340;
-    Object.values(byLayer).forEach(L => {
-      for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
-        const a = pos[L[i]], b = pos[L[j]];
-        let dx = a.x - b.x, dz = a.z - b.z, d = Math.hypot(dx, dz) || 0.01;
-        const min = 4.4;
-        if (d < min) { const push = (min - d) / 2 * 0.6; dx /= d; dz /= d;
-          const wa = direct.has(L[i]) ? 0.25 : 1, wb = direct.has(L[j]) ? 0.25 : 1;
-          a.x += dx * push * wa; a.z += dz * push * wa; b.x -= dx * push * wb; b.z -= dz * push * wb; }
+    Ls.forEach(L => {
+      for (let k = L.length - 1; k >= 0; k--) { const i = L[k], c = sq(Z[i]) * SIDE_N + sq(X[i]); cell[i] = c; next[i] = head[c]; head[c] = i; }
+      for (let k = 0; k < L.length; k++) {
+        const i = L[k], cx = cell[i] % SIDE_N, cz = (cell[i] - cx) / SIDE_N;
+        for (let z = Math.max(0, cz - 1); z <= Math.min(SIDE_N - 1, cz + 1); z++) for (let x = Math.max(0, cx - 1); x <= Math.min(SIDE_N - 1, cx + 1); x++)
+          for (let j = head[z * SIDE_N + x]; j >= 0; j = next[j]) if (j > i) push(i, j);
       }
+      for (let k = 0; k < L.length; k++) head[cell[L[k]]] = -1;
     });
-    links.forEach(([u, v, rest]) => {
-      if (u === ROOT || v === ROOT) return;
-      const a = pos[u], b = pos[v]; let dx = b.x - a.x, dz = b.z - a.z; const d = Math.hypot(dx, dz) || 0.01;
-      if (d <= rest) return;
-      const k = 0.04 * cool * (d - rest) / d;
-      const wa = direct.has(u) ? 0.15 : 1, wb = direct.has(v) ? 0.15 : 1;
-      a.x += dx * k * wa; a.z += dz * k * wa; b.x -= dx * k * wb; b.z -= dz * k * wb;
-    });
-    ids.forEach(id => {
-      if (id === ROOT) return;
-      const p = pos[id];
-      if (target[id]) { p.x += (target[id].x - p.x) * 0.08; p.z += (target[id].z - p.z) * 0.08; }
+    for (let l = 0; l < LU.length; l++) {
+      const u = LU[l], v = LV[l], dx = X[v] - X[u], dz = Z[v] - Z[u], d = Math.sqrt(dx * dx + dz * dz) || 0.01;
+      if (d <= LR[l]) continue;
+      const k = 0.04 * cool * (d - LR[l]) / d, wa = isD[u] ? 0.15 : 1, wb = isD[v] ? 0.15 : 1;
+      X[u] += dx * k * wa; Z[u] += dz * k * wa; X[v] -= dx * k * wb; Z[v] -= dz * k * wb;
+    }
+    for (let i = 0; i < N; i++) {
+      if (i === root) continue;
+      if (hasT[i]) { X[i] += (TX[i] - X[i]) * 0.08; Z[i] += (TZ[i] - Z[i]) * 0.08; }
       // the hard rule: relatives never come inside their band; the direct line keeps to its own ring
-      const r = Math.hypot(p.x, p.z), rmin = direct.has(id) ? radius(gen[id]) * 0.55 : relR(id);
-      if (r < rmin && r > 0) { p.x *= rmin / r; p.z *= rmin / r; }
+      const r = Math.sqrt(X[i] * X[i] + Z[i] * Z[i]);
+      if (r < RMIN[i] && r > 0) { X[i] *= RMIN[i] / r; Z[i] *= RMIN[i] / r; }
+    }
+  }
+  V.forEach((id, i) => { pos[id].x = X[i]; pos[id].z = Z[i]; theta[id] = Math.atan2(Z[i], X[i]); });
+}
+// Bubbles hang outside the cone, just below the ancestor they belong to and in the same direction, so a family keeps
+// its place round the tree at every setting. They push each other apart like soap bubbles.
+function placeBubbles(V) {
+  const B = bubbles.filter(b => !b.fan), rel = V.filter(id => !direct.has(id)).map(id => pos3[id]);
+  B.forEach(b => {
+    const a = pos3[b.anchor], g = gen[b.anchor], isD = direct.has(b.anchor);
+    b.t0 = theta[b.anchor] || 0; b.y0 = (yOf(g) + yOf(g - 1)) / 2;
+    const q = isD ? coneAt(b.y0) + b.r + 2 : Math.hypot(a.x, a.z) + b.r + 2;
+    b.x = Math.cos(b.t0) * q; b.z = Math.sin(b.t0) * q; b.y = b.y0;
+  });
+  for (let it = 0; it < 240; it++) {
+    for (let i = 0; i < B.length; i++) {
+      const p = B[i];
+      for (let j = i + 1; j < B.length; j++) {
+        const q = B[j]; let dx = p.x - q.x, dy = p.y - q.y, dz = p.z - q.z; const need = p.r + q.r + 1.6, d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 >= need * need) continue;
+        const d = Math.sqrt(d2) || 0.01, k = (need - d) / d * 0.5, wp = q.n / (p.n + q.n), wq = 1 - wp; dx *= k; dy *= k * 0.6; dz *= k;
+        p.x += dx * wp * 1.6; p.y += dy * wp * 1.6; p.z += dz * wp * 1.6; q.x -= dx * wq * 1.6; q.y -= dy * wq * 1.6; q.z -= dz * wq * 1.6;
+      }
+      if (it % 4 === 0) rel.forEach(v => { const dx = p.x - v.x, dy = p.y - v.y, dz = p.z - v.z, d2 = dx * dx + dy * dy + dz * dz, need = p.r + 1.2; if (d2 < need * need) { const d = Math.sqrt(d2) || 0.01, k = (need - d) / d; p.x += dx * k; p.y += dy * k * 0.5; p.z += dz * k; } });
+    }
+    B.forEach(p => {
+      p.y += (p.y0 - p.y) * 0.06;
+      const rr = Math.hypot(p.x, p.z) || 0.01, t = Math.atan2(p.z, p.x); let dt = p.t0 - t; while (dt > Math.PI) dt -= 2 * Math.PI; while (dt < -Math.PI) dt += 2 * Math.PI;
+      // clear of the cone, which leans outward above the bubble
+      const lean = Math.min(1.6, Math.max(0, (coneAt(p.y + 4) - coneAt(p.y - 4)) / 8)), min = coneAt(p.y) + p.r * Math.sqrt(1 + lean * lean) + 1.5;
+      const r1 = Math.max(min, rr + (min - rr) * 0.05), t1 = t + dt * 0.04;
+      p.x = Math.cos(t1) * r1; p.z = Math.sin(t1) * r1;
     });
   }
-  ids.forEach(id => { theta[id] = Math.atan2(pos[id].z, pos[id].x); });
-})();
-
-ids.forEach(id => {
-  const y = gen[id] * LAYER;
-  pos3[id] = new THREE.Vector3(pos[id].x, y, pos[id].z);
-  let t = theta[id]; // unwrap so paternal is left, maternal right
-  let u = (Math.PI / 2 - t); while (u > Math.PI) u -= 2 * Math.PI; while (u < -Math.PI) u += 2 * Math.PI;
-  const r = Math.hypot(pos[id].x, pos[id].z);
-  pos2[id] = new THREE.Vector3(u * (r * 0.75 + 6), y * Y2D, 0);
-});
-// per-line copies of shared ancestors sit exactly where their own line would put them
-GH.forEach(g => {
-  const t = deg((Q[g.line] !== undefined ? Q[g.line] : 90) + (g.f - 0.5) * (SP[g.line] || SPREAD));
-  const r = radius(g.gen), y = g.gen * LAYER;
-  pos3[g.gid] = new THREE.Vector3(Math.cos(t) * r, y, Math.sin(t) * r);
-  let u = Math.PI / 2 - t; while (u > Math.PI) u -= 2 * Math.PI; while (u < -Math.PI) u += 2 * Math.PI;
-  pos2[g.gid] = new THREE.Vector3(u * (r * 0.75 + 6), y * Y2D, 0);
-});
+  B.forEach(b => { b.p3 = new THREE.Vector3(b.x, b.y, b.z); b.p2 = flatOf(b.x, b.z, b.y); });
+  for (let it = 0; it < 120; it++) for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) { // the flat view: along the row
+    const p = B[i].p2, q = B[j].p2, need = B[i].r + B[j].r + 1, dy = Math.abs(p.y - q.y); if (dy >= need) continue;
+    const w = Math.sqrt(need * need - dy * dy), dx = p.x - q.x; if (Math.abs(dx) >= w) continue;
+    const m = (w - Math.abs(dx)) * 0.3 * (dx < 0 ? -1 : 1); p.x += m; q.x -= m;
+  }
+}
+// An opened family gets a space of its own beside the tree: a family chart standing upright in the family's own
+// direction, one generation to a row, each couple above their children.
+// First who stands beside whom, which gives the width (planFan); the height of a generation follows from that; then the places.
+function planFan() {
+  const h = openFam.head, fanB = {}; bubbles.forEach(b => { if (b.fan) fanB[b.anchor] = b; });
+  const top = [...fan].filter(x => direct.has(from[x])), kids = x => (kidsOf[x] || []).filter(k => fan.has(k));
+  const age = (a, b) => (estYear(a) || 9999) - (estYear(b) || 9999), W = 6;
+  // Brothers and sisters with nothing more than a bubble below them stand together in a block a few rows deep, so a
+  // large family fills the screen instead of running out to both sides.
+  const block = us => {
+    if (us.length < 2) return us;
+    const small = us.filter(u => u.leaf), big = us.filter(u => !u.leaf); if (small.length < 2) return us;
+    const rows = (innerWidth <= 820 || innerHeight <= 500) ? Math.min(6, Math.ceil(small.length / 2)) : Math.min(4, Math.ceil(Math.sqrt(small.length * 0.9))), cols = Math.ceil(small.length / rows), cw = Math.max(...small.map(u => u.w)), hs = [];
+    for (let r = 0; r < rows; r++) hs.push(Math.max(...small.slice(r * cols, r * cols + cols).map(u => u.h), 0));
+    const m = Math.ceil(big.length / 2); return [...big.slice(0, m), { grid: small, cols, cw, hs, w: cols * cw + (rows > 1 ? cw / 2 : 0) + 2 }, ...big.slice(m)];
+  };
+  const unit = x => { // a person with whoever they married, and everything hanging from either of them
+    const ps = [x]; for (let i = 0; i < ps.length; i++) kids(ps[i]).forEach(k => { if (gen[k] === gen[x] && ps.length < 12) ps.push(k); });
+    const own = ps.filter(p => fanB[p]).map(p => ({ b: fanB[p], w: fanB[p].r * 2 + 2 })), below = [].concat(...ps.map(p => kids(p).filter(k => !ps.includes(k)))).sort(age).map(unit);
+    const blocks = [...block(below), ...own], leaf = !below.length && ps.length < 4;
+    return { ps, blocks, leaf, h: 8 + Math.max(0, ...own.map(o => o.b.r * 2 + 3)), w: Math.max(ps.length * W + 4, blocks.reduce((a, c) => a + c.w, 0)) + 1 };
+  };
+  const units = block(top.sort(age).map(unit));
+  openFam.plan = { units, fanB, W, w: units.reduce((a, u) => a + u.w, 0) + (fanB[h] ? fanB[h].r * 2 + 3 : 0) };
+}
+function placeFan() {
+  const h = openFam.head, { units, fanB, W } = openFam.plan, at = {}, rowN = {};
+  const lay = (u, x0, y0) => {
+    const tot = u.blocks.reduce((a, c) => a + c.w, 0), g = gen[u.ps[0]]; let x = x0 + (u.w - tot) / 2, y = y0;
+    // names in three heights along a row, so neighbours do not run into each other
+    if (y == null) { const k = rowN[g] = (rowN[g] || 0) + 1; y = yOf(g) - (k % 3) * 3; }
+    const mid = x0 + u.w / 2; u.ps.forEach((p, i) => { at[p] = [mid + (i - (u.ps.length - 1) / 2) * W, y]; });
+    u.blocks.forEach(c => { if (c.b) c.b.f = [x + c.w / 2, y - 3 - c.b.r]; else put(c, x); x += c.w; });
+  };
+  const put = (c, x) => {
+    if (!c.grid) { lay(c, x); return; }
+    let y = yOf(gen[c.grid[0].ps[0]]);
+    c.hs.forEach((hh, r) => { c.grid.slice(r * c.cols, r * c.cols + c.cols).forEach((u, i) => lay({ ...u, w: c.cw }, x + 1 + i * c.cw + (r % 2 ? c.cw / 2 : 0), y)); y -= hh; });
+  };
+  let x = 0;
+  units.forEach(u => { put(u, x); x += u.w; });
+  if (fanB[h]) { const b = fanB[h]; b.f = [x + b.r + 1.5, yOf(gen[h] - 1)]; x += b.r * 2 + 3; }
+  const cx = x / 2, t = theta[h] || 0, ox = Math.cos(t), oz = Math.sin(t);
+  const R = 24 + Math.max(...Object.keys(rG).map(g => rG[g]), 0);
+  const edge = Math.max(...[...direct].map(d => Math.abs(pos2[d].x)), 40), side = unwrap(t) < 0 ? -1 : 1;
+  const p3 = f => new THREE.Vector3(ox * R + oz * (f[0] - cx), f[1], oz * R - ox * (f[0] - cx));
+  const p2 = f => new THREE.Vector3(side * (edge + 25 + x * 0.65) + (f[0] - cx) * 1.3, f[1] * Y2D, 0);
+  fan.forEach(id => { const f = at[id] || [cx, yOf(gen[id])]; pos3[id] = p3(f); pos2[id] = p2(f); theta[id] = t; });
+  bubbles.forEach(b => { if (b.fan) { b.p3 = p3(b.f); b.p2 = p2(b.f); } });
+  openFam.dir = new THREE.Vector3(ox, 0.2, oz);
 }
 computeLayout();
 
@@ -412,10 +714,35 @@ document.getElementById('gllost').addEventListener('click', () => {
     showLeft('list');
   }, 2500);
 });
-const labelRenderer = new THREE.CSS2DRenderer();
-labelRenderer.setSize(innerWidth, innerHeight);
-Object.assign(labelRenderer.domElement.style, { position: 'absolute', top: '0', left: '0', pointerEvents: 'none' });
+// Names and anchors are HTML laid over the picture. Only the ones being shown are placed each frame (a few dozen), and
+// a name's box is made the first time it is needed; the thousands of others cost nothing. (three.js's own
+// CSS2DRenderer visits, sorts and restyles every label in the tree on every frame.)
+class Tag {
+  constructor(node, dy, make) { this.card = false; this.dx = 0; /* a nudge sideways, in pixels */ this.node = node; this.dy = dy; this.make = make; this.el = null; this.visible = false; this.on = false; }
+  get element() {
+    if (!this.el) { this.el = this.make(); Object.assign(this.el.style, { position: 'absolute', userSelect: 'none', display: 'none' }); labelRenderer.domElement.appendChild(this.el); }
+    return this.el;
+  }
+  drop() { if (this.el) this.el.remove(); this.visible = false; tagsOn.delete(this); }
+}
+const tagsOn = new Set(); // tags that are, or were a moment ago, on screen
+const _tv = new THREE.Vector3();
+const labelRenderer = {
+  domElement: document.createElement('div'),
+  render(sc, cam) {
+    const w = innerWidth / 2, h = innerHeight / 2;
+    tagsOn.forEach(t => {
+      let show = t.visible && t.node.visible;
+      if (show) { _tv.copy(t.node.position); _tv.y += t.dy * t.node.scale.y; _tv.project(cam); show = _tv.z >= -1 && _tv.z <= 1; }
+      if (show) t.element.style.transform = `translate(-50%,-50%) translate(${(_tv.x * w + w + t.dx).toFixed(1)}px,${(h - _tv.y * h).toFixed(1)}px)`;
+      if (show !== t.on) { t.on = show; t.element.style.display = show ? '' : 'none'; }
+      if (!t.visible) tagsOn.delete(t);
+    });
+  },
+};
+Object.assign(labelRenderer.domElement.style, { position: 'absolute', inset: '0', overflow: 'hidden', pointerEvents: 'none' });
 stage.appendChild(labelRenderer.domElement);
+const showTag = (t, on) => { t.visible = on; if (on) tagsOn.add(t); };
 const controls = new THREE.OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.dampingFactor = 0.08;
 // Drawing on demand: a frame is drawn only while the camera moves, a camera move, morph or glow runs, or just
@@ -425,7 +752,7 @@ let dirty = true, dirtyUntil = 0, nodesDirty = true, tubesDirty = true, pulseUnt
 function invalidate(tail = 350) { dirty = true; dirtyUntil = Math.max(dirtyUntil, performance.now() + tail); }
 controls.addEventListener('change', () => invalidate());
 const GL = window.TreeGL;
-const midY = (Math.max(...ids.map(i => gen[i])) + Math.min(...ids.map(i => gen[i]))) / 2 * LAYER;
+const midY = (Math.max(...ids.map(i => gen[i])) + Math.min(...ids.map(i => gen[i]))) / 2 * 8;
 const HOME = { pos: new THREE.Vector3(0, midY + 30, 150), tgt: new THREE.Vector3(0, midY, 0) };
 camera.position.copy(HOME.pos); controls.target.copy(HOME.tgt);
 // soft studio lighting: warm sky, dark ground bounce, a key light and a cool rim from behind
@@ -455,7 +782,7 @@ let LINE_COL = TP.line;
 // Family branch colours stay the same whoever is at the centre. They are worked out once from Maxwell's own four
 // grandparents: everyone in a grandparent's ancestry, or descended from that grandparent alone, takes that line's
 // colour (Moore red, Lasher green, Mee blue, Nichols gold); descendants of both of a parent's parents take the
-// side's cream; everyone else (families that married in, or other people's lines such as Hamilton or Peaden) gets
+// side's cream; everyone else (families that married in, or other people's lines) gets
 // a colour of their own from their surname, so a family keeps one colour in every view.
 let EXTRA_COL = TP.extra;
 const BRANCH = {}, HOME_LINE_NAME = Object.assign({}, DEFAULT_LINE_NAME);
@@ -529,20 +856,22 @@ function buildRings() {
   const gs = ids.map(i => gen[i]), minGen = Math.min(...gs), maxGen = Math.max(...gs);
   for (let g = minGen; g <= maxGen; g++) {
     const people = ids.filter(i => gen[i] === g);
-    if (!people.length) continue;
-    const yrs = people.map(i => P[i].by).filter(Boolean).sort((a, b) => a - b);
+    if (!people.some(i => !hiddenRel(i))) continue; // a ring for each level that shows anyone
+    if (g > sparseFrom && (g - sparseFrom) % 5 !== 0) continue; // ... and every fifth one far back, where only a few lines go on
+    const own = people.filter(i => direct.has(i) && P[i].by), yrs = (own.length ? own : []).map(i => P[i].by).sort((a, b) => a - b);
     const med = yrs.length ? yrs[Math.floor(yrs.length / 2)] : null;
     const r = Math.max(radius(g) * 1.0, 3);
     for (let k = 0; k < 96; k++) {
       const a = k / 96 * Math.PI * 2, b = (k + 1) / 96 * Math.PI * 2;
-      segs.push(new THREE.Vector3(Math.cos(a) * r, g * LAYER, Math.sin(a) * r), new THREE.Vector3(Math.cos(b) * r, g * LAYER, Math.sin(b) * r));
+      segs.push(new THREE.Vector3(Math.cos(a) * r, yOf(g), Math.sin(a) * r), new THREE.Vector3(Math.cos(b) * r, yOf(g), Math.sin(b) * r));
     }
     const div = document.createElement('div');
     const gname = genLabel(g);
     // ancestor rings say how many of the possible ancestors are known ("96 of 512"), so gaps are stated, not just absent
     const pd = g > 0 ? pedigreeAt(g) : null;
-    const cnt = pd ? `${pd.size.toLocaleString('en-US')} of ${Math.pow(2, g).toLocaleString('en-US')}` : '';
-    div.innerHTML = `<b>${gname}</b>${cnt || med ? `<span>${[cnt, med ? `born ~${Math.floor(med / 10) * 10}s` : ''].filter(Boolean).join(' · ')}</span>` : ''}`;
+    // (far back, where the possible number runs into the millions, just how many are known)
+    const cnt = !pd ? '' : g > 13 ? `${pd.size.toLocaleString('en-US')} known` : `${pd.size.toLocaleString('en-US')} of ${Math.pow(2, g).toLocaleString('en-US')}`;
+    div.innerHTML = `<b>${gname}</b>${cnt || med ? `<span>${[cnt, med && g > 0 ? `born about ${Math.round(med / 10) * 10}` : ''].filter(Boolean).join(' · ')}</span>` : ''}`;
     // each caption opens "Read this ring": the people of this generation as a list (listview.js)
     div.className = 'rcap'; div.dataset.g = g; div.tabIndex = 0; div.setAttribute('role', 'button');
     div.title = `Read this ring: everyone in it as a list${pd ? `; ${pd.size} of the ${Math.pow(2, g).toLocaleString('en-US')} possible ${gname.toLowerCase()} are known` : ''}`;
@@ -566,9 +895,10 @@ ids.forEach(id => {
 // nodes: each person is an empty anchor (position, size, visibility, name label); the spheres and glows
 // themselves are drawn in batches from look[] (see syncNodes)
 const nodes = {}, labels = {}, look = {};
-// two levels of detail: a light sphere far away, a smooth one when a person fills more of the screen
-const sphereLo = new THREE.SphereGeometry(1, 24, 16), sphereHi = new THREE.SphereGeometry(1, 72, 48);
-const nodeR = id => id === ROOT ? 1.3 : direct.has(id) ? 0.85 : 0.5;
+// three levels of detail: a very light sphere for a dot of a few pixels (nearly everyone, seen from outside), a round
+// one nearer, a smooth one when a person fills more of the screen
+const sphereDot = new THREE.IcosahedronGeometry(1, 1), sphereLo = new THREE.SphereGeometry(1, 24, 16), sphereHi = new THREE.SphereGeometry(1, 72, 48);
+const nodeR = id => id === ROOT ? 1.3 : direct.has(id) ? 0.85 : folded[id] ? 0.2 : fan.has(id) ? 0.9 : 0.5;
 // a soft glow behind direct ancestors, Mayflower passengers and you
 const haloTex = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 128;
@@ -581,7 +911,9 @@ const sphMat = GL.instMat({ roughness: 0.42, metalness: 0.06 });
 const sphFadeMat = GL.instMat({ roughness: 0.42, metalness: 0.06, transparent: true, depthWrite: false });
 const haloMat = GL.haloMat(haloTex);
 const nCap = ids.length + 64;
-const BS = { lo: new GL.InstBatch(scene, sphereLo, sphMat, nCap, 0), hi: new GL.InstBatch(scene, sphereHi, sphMat, nCap, 0), fade: new GL.InstBatch(scene, sphereLo, sphFadeMat, nCap, 2) };
+const BS = { dot: new GL.InstBatch(scene, sphereDot, sphMat, nCap, 0), lo: new GL.InstBatch(scene, sphereLo, sphMat, 256, 0), hi: new GL.InstBatch(scene, sphereHi, sphMat, 64, 0),
+  fadeDot: new GL.InstBatch(scene, sphereDot, sphFadeMat, nCap, 2), fade: new GL.InstBatch(scene, sphereLo, sphFadeMat, 256, 2) };
+const lodOf = rpx => rpx > 12 ? 2 : rpx > 3.5 ? 1 : 0;
 const BH = new GL.InstBatch(scene, new THREE.PlaneGeometry(1, 1), haloMat, nCap, 3);
 // thin outlines that always face the camera, in one batch each: a double ring round each meeting point of cousin
 // marriages (an ancestor through several lines, Shared: Once), and a single faint ring for someone not yet born in
@@ -595,48 +927,91 @@ function ringTex(radii) {
 }
 const outlineMat = GL.haloMat(ringTex([1.3 / (OUTLINE / 2), 1.5 / (OUTLINE / 2)])), unbornMat = GL.haloMat(ringTex([1 / (OUTLINE / 2)]));
 const BO = new GL.InstBatch(scene, new THREE.PlaneGeometry(1, 1), outlineMat, 128, 3), BU = new GL.InstBatch(scene, new THREE.PlaneGeometry(1, 1), unbornMat, 128, 3);
+// a folded family: a clear bubble with a rim, holding a dot for each person in it
+const bubMat = GL.instMat({ roughness: 0.2, metalness: 0, transparent: true, depthWrite: false });
+const rimMat = GL.haloMat((() => { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); g.strokeStyle = '#fff'; g.lineWidth = 2.4; g.beginPath(); g.arc(128, 128, 124, 0, Math.PI * 2); g.stroke(); return new THREE.CanvasTexture(c); })());
+const BB = new GL.InstBatch(scene, new THREE.SphereGeometry(1, 40, 28), bubMat, 160, 4), BR = new GL.InstBatch(scene, new THREE.PlaneGeometry(1, 1), rimMat, 160, 5);
+const _bc = new THREE.Color();
+function syncBubbles() {
+  BB.begin(bubbles.length + 1); BR.begin(bubbles.length + 1);
+  bubbles.forEach(b => {
+    const p = b.node.position, s = b.node.scale.x; if (s < 0.01) return;
+    const on = b.lit > 0, hot = b.id === hoverId, c = _bc.setHex(colorOf(b.anchor));
+    BB.put(p.x, p.y, p.z, s, c, 0.25, on ? (hot ? 0.3 : 0.15) : 0.04);
+    BR.put(p.x, p.y, p.z, s * 2.065, c, 0, on ? (hot ? 1 : 0.75) : 0.15);
+  });
+  BB.end(); BR.end();
+}
+const famName = b => shortName(P[b.anchor].name) + (direct.has(b.anchor) ? '’s family' : '’s branch');
+// a node and a name for every bubble (made again whenever the folding changes)
+function dressBubbles() {
+  bubbles.forEach(b => {
+    b.node = { id: b.id, position: (mode3 ? b.p3 : b.p2).clone(), scale: new THREE.Vector3(b.r, b.r, b.r), visible: true, userData: { id: b.id } };
+    b.lit = b.n; delete labelSize[b.id];
+    labels[b.id] = new Tag(b.node, 1, () => { const d = document.createElement('div'), i = document.createElement('div'); i.className = 'in'; d.appendChild(i); return d; });
+  });
+}
+function styleBubble(b) {
+  const t = labels[b.id], s = litSet, c = 'lbl fam' + (b.n >= 60 ? ' bigfam' : '') + (!b.lit ? ' dim' : '') + (b.id === hoverId ? ' hot' : '');
+  if (t.cls !== c) { delete labelSize[b.id]; t.cls = c; t.element.className = c; }
+  const n = b.n.toLocaleString('en-US'), h = `${esc(famName(b))}<span class="yrs">${s && b.lit && b.lit < b.n ? `${b.lit.toLocaleString('en-US')} of ${n}` : n}</span>`;
+  if (t.txt !== h) { t.txt = h; t.element.firstChild.innerHTML = h; delete labelSize[b.id]; }
+}
 const _oc = new THREE.Color();
-const newLook = () => ({ col: new THREE.Color(), em: 0, on: true, hi: false, halo: null });
+const newLook = () => ({ col: new THREE.Color(), em: 0, on: true, lod: 0, halo: null });
 // write every visible person's sphere and glow into the batches (cheap: a few thousand numbers)
 function syncNodes() {
   nodesDirty = false;
   const all = ids.length + ghostIds.length;
-  BS.lo.begin(all); BS.hi.begin(all); BS.fade.begin(all); BH.begin(all); BO.begin(MULTI.size + 1); BU.begin(all);
+  let n1 = 0, n2 = 0; const cnt = id => { const k = look[id].lod; if (k === 2) n2++; else if (k) n1++; }; ids.forEach(cnt); ghostIds.forEach(cnt);
+  BS.dot.begin(all); BS.lo.begin(n1 + 1); BS.hi.begin(n2 + 1); BS.fadeDot.begin(all); BS.fade.begin(n1 + n2 + 1); BH.begin(all); BO.begin(MULTI.size + 1); BU.begin(all);
   const ringCol = _oc.setHex(TP.ring), muteC = _mc.setHex(TP.mute);
   const put = id => {
     const m = nodes[id]; if (!m.visible) return;
     const L = look[id], p = m.position, s = m.scale.x;
     // the timeline's year: not yet born = a faint outline only; died = a muted solid sphere (see applyHighlight)
-    if (L.state === 'unborn') { BU.put(p.x, p.y, p.z, s * OUTLINE, ringCol, 0, TP.unbornA); return; }
-    if (L.state === 'dead') { BS.lo.put(p.x, p.y, p.z, s, _dc.copy(L.col).lerp(muteC, 0.7), 0, 1); return; }
-    (L.on ? (L.hi ? BS.hi : BS.lo) : BS.fade).put(p.x, p.y, p.z, s, L.col, L.em, L.on ? 1 : TP.fadeA);
+    if (L.state === 'unborn') { if (!folded[id]) BU.put(p.x, p.y, p.z, s * OUTLINE, ringCol, 0, TP.unbornA); return; }
+    const solid = L.lod === 2 ? BS.hi : L.lod ? BS.lo : BS.dot;
+    if (L.state === 'dead') { solid.put(p.x, p.y, p.z, s, _dc.copy(L.col).lerp(muteC, 0.7), 0, 1); return; }
+    (L.on ? solid : L.lod ? BS.fade : BS.fadeDot).put(p.x, p.y, p.z, s, L.col, L.em, L.on ? 1 : TP.fadeA);
     const h = L.halo; if (h && h.op > 0.001) BH.put(p.x, p.y, p.z, h.s * s, h.col, 0, h.op);
     // a meeting point of cousin marriages (drawn once, where its lines meet): a thin double outline
     if (!REPEAT && MULTI.has(id)) BO.put(p.x, p.y, p.z, s * OUTLINE, ringCol, 0, L.on ? TP.outlineA : TP.outlineA * 0.12);
   };
   ids.forEach(put); ghostIds.forEach(put);
-  BS.lo.end(); BS.hi.end(); BS.fade.end(); BH.end(); BO.end(); BU.end();
+  Object.values(BS).forEach(b => b.end()); BH.end(); BO.end(); BU.end();
+  syncBubbles();
 }
 const _mc = new THREE.Color(), _dc = new THREE.Color();
 function markNodes() { nodesDirty = true; invalidate(); }
+// a person's place, size and visibility (nothing three.js has to walk through: the spheres are drawn from look[])
+const newNode = (id, p, r) => ({ id, position: p.clone(), scale: new THREE.Vector3(r, r, r), visible: true, userData: { id } });
+const nameHTML = id => { const y = yearsText(id); return `${esc(shortName(P[id].name))}${y ? `<span class="yrs">${y}</span>` : ''}`; };
 ids.forEach(id => {
-  const m = new THREE.Object3D();
-  m.scale.setScalar(nodeR(id));
-  m.position.copy(pos3[id]); m.userData.id = id; scene.add(m); nodes[id] = m; look[id] = newLook();
+  const m = newNode(id, pos3[id], nodeR(id)); nodes[id] = m; look[id] = newLook();
   // the label hangs just above the sphere: an empty anchor at the top of the ball, the name box sits above it
-  const div = document.createElement('div');
-  const p = P[id];
-  const yrs = yearsText(id);
-  const inner = document.createElement('div'); inner.className = 'in';
-  inner.innerHTML = `${esc(shortName(p.name))}${yrs ? `<span class="yrs">${yrs}</span>` : ''}`;
-  div.appendChild(inner); m.userData.nameHTML = inner.innerHTML;
-  const lab = new THREE.CSS2DObject(div); lab.position.set(0, 1.0, 0); m.add(lab); labels[id] = lab;
-  if (arrival[id]) {
-    const a = arrival[id], ad = document.createElement('div'); ad.className = 'arr mini'; ad.textContent = '⚓';
-    const ao = new THREE.CSS2DObject(ad); ao.position.set(0, -1.25, 0); m.add(ao); m.userData.arr = ao; m.userData.arrDiv = ad;
-    ad.dataset.full = `⚓ ${a.origin.y1 || ''} ${placeShort(a.origin.name)}${a.settle ? ' → ' + placeShort(a.settle.name) : ''}`.replace(/\s+/g, ' ');
-  }
+  labels[id] = new Tag(m, 1, () => {
+    const div = document.createElement('div'), inner = document.createElement('div'); inner.className = 'in';
+    inner.innerHTML = nameHTML(id); div.appendChild(inner); return div;
+  });
+  if (arrival[id] && arrival[id].us) m.userData.arr = new Tag(m, -1.25, () => { const ad = document.createElement('div'); ad.className = 'arr mini'; ad.textContent = '⚓'; return ad; });
 });
+const arrFull = id => { const a = arrival[id]; return `⚓ ${a.y ? a.by + a.y : ''} ${placeShort(a.origin.name)}${a.settle ? ' → ' + placeShort(a.settle.name) : ''}`.replace(/\s+/g, ' '); };
+// the class of a name's box: its era, who it is, and whether it is dimmed or picked out just now
+function tagClass(id) {
+  const b = baseOf(id), base = id !== b ? 'lbl ghost ' + era(b).c
+    : 'lbl ' + era(id).c + (direct.has(id) ? ' direct' : '') + (MF.has(id) ? ' mf' : '') + (NOTABLE[id] ? ' star' : '');
+  return base + (litSet && !litSet.has(b) ? ' dim' : '') + (b === focusId || b === hoverId ? ' hot' : '');
+}
+function styleTag(id) {
+  const t = labels[id], c = tagClass(id);
+  if (t.cls !== c) { if (/ hot/.test(c) !== / hot/.test(t.cls || '')) delete labelSize[id]; t.cls = c; t.element.className = c; }
+}
+function styleAnchor(id) {
+  const t = nodes[id].userData.arr, big = arrivalsOn && (id === hoverId || id === focusId), c = 'arr' + (big ? '' : ' mini') + (arrivalsOn ? ' lit' : '');
+  if (t.cls !== c) { t.cls = c; t.element.className = c; t.element.textContent = big ? arrFull(id) : '⚓'; }
+  const op = !litSet || litSet.has(id) ? '' : '0.1'; if (t.op !== op) { t.op = op; t.element.style.opacity = op; }
+}
 // colour, glow and label style for the current centre person (the branch hue never changes; your own direct
 // line is bright, everyone else is muted)
 function styleNodes() {
@@ -648,7 +1023,6 @@ function styleNodes() {
     if (wantHalo && !L.halo) L.halo = { col: new THREE.Color(), op: TP.haloOp, s: 4.2 };
     if (!wantHalo) L.halo = null;
     if (L.halo) L.halo.col.setHex(MF.has(id) ? TP.mfHalo : hue);
-    labels[id].element.className = 'lbl ' + era(id).c + (isD ? ' direct' : '') + (MF.has(id) ? ' mf' : '') + (NOTABLE[id] ? ' star' : '');
     delete labelSize[id];
   });
   const bl = TP.haloAdd ? THREE.AdditiveBlending : THREE.NormalBlending;
@@ -660,22 +1034,18 @@ function styleNodes() {
 const ghostIds = [];
 function buildGhosts(targetMap) { // targetMap: place copies there at once (start-up), or null to start on the main sphere
   ghostIds.forEach(gid => {
-    const m = nodes[gid]; scene.remove(m); labels[gid].element.remove();
+    labels[gid].drop();
     delete nodes[gid]; delete labels[gid]; delete look[gid]; if (typeof labelSize !== 'undefined') delete labelSize[gid];
   });
   ghostIds.length = 0;
   GH.forEach(g => {
-    const m = new THREE.Object3D();
     look[g.gid] = Object.assign(newLook(), { em: TP.nodeEm[0] * 0.7 }); look[g.gid].col.setHex(colorOf(g.base));
-    m.scale.setScalar(nodeR(g.base) * 0.8);
-    m.position.copy(targetMap ? targetMap[g.gid] : nodes[g.base].position);
-    m.userData = { id: g.gid, base: g.base, ghost: true };
-    scene.add(m); nodes[g.gid] = m;
-    const div = document.createElement('div'); div.className = 'lbl ghost ' + era(g.base).c;
-    const inner = document.createElement('div'); inner.className = 'in';
-    inner.innerHTML = `${esc(shortName(P[g.base].name))}<span class="yrs">↺ also above</span>`;
-    div.appendChild(inner); m.userData.nameHTML = inner.innerHTML;
-    const lab = new THREE.CSS2DObject(div); lab.position.set(0, 1.0, 0); m.add(lab); labels[g.gid] = lab;
+    const m = newNode(g.gid, targetMap ? targetMap[g.gid] : nodes[g.base].position, nodeR(g.base) * 0.8);
+    m.userData = { id: g.gid, base: g.base, ghost: true }; nodes[g.gid] = m;
+    labels[g.gid] = new Tag(m, 1, () => {
+      const div = document.createElement('div'), inner = document.createElement('div'); inner.className = 'in';
+      inner.innerHTML = `${esc(shortName(P[g.base].name))}<span class="yrs">↺ also above</span>`; div.appendChild(inner); return div;
+    });
     ghostIds.push(g.gid);
   });
   markNodes();
@@ -690,6 +1060,7 @@ function buildGhosts(targetMap) { // targetMap: place copies there at once (star
 // online-tree dots; adopted plum dashes), each link with its own colour and opacity; the tubes are one instanced
 // mesh for lit tubes and one for faded ones.
 const edges = [];
+let lastVis = 0; // names are chosen again a few times a second (see frame)
 let lastTubeFit = 0; // tubes are re-thickened for the camera distance a few times a second (see frame)
 const tubeGeo = new THREE.CylinderGeometry(1, 1, 1, 20, 1, false);
 const _Y = new THREE.Vector3(0, 1, 0);
@@ -720,11 +1091,20 @@ function linkGrade(a, b) { // a and b: parent and child, either way round
   const child = parents(a).includes(b) ? a : b, parent = child === a ? b : a, grade = gradeOf(child, parent);
   return { child, parent, grade, word: GRADE_WORD[grade] || String(grade).toLowerCase() };
 }
-// the weakest parent link along a chain of people (the nearest to the centre person when several are equally weak)
+// the weakest parent link along a chain of people (the one furthest back when several are equally weak)
 function weakestLink(path) {
   let w = null;
-  for (let i = 1; i < path.length; i++) { const g = linkGrade(path[i - 1], path[i]); if (!w || (GRADE_RANK[g.grade] ?? 3) < (GRADE_RANK[w.grade] ?? 3)) w = g; }
+  for (let i = 1; i < path.length; i++) { const g = linkGrade(path[i - 1], path[i]); if (!w || (GRADE_RANK[g.grade] ?? 3) <= (GRADE_RANK[w.grade] ?? 3)) w = g; }
   return w;
+}
+const GRADE_SAYS = { proven: 'a record of the time names the parent', strong: 'several records agree, though none says it outright', probable: 'the best explanation of what is known; it could still turn out wrong', possible: 'a lead, not a finding', weak: 'little to go on', disputed: 'the sources contradict each other', 'from the shared online tree only': 'copied from other people’s trees and not checked' };
+function chainHTML(path) { // how sure the line from you to them is
+  const g = path.slice(1).map((x, i) => linkGrade(path[i], x).word), n = {}; g.forEach(w => { n[w] = (n[w] || 0) + 1; });
+  const w = weakestLink(path); if (!w) return ''; const known = Object.keys(GRADE_RANK).reverse().map(k => GRADE_WORD[k]).filter(k => n[k]);
+  const key = `<details class="gradekey"><summary>What do these words mean?</summary>${known.map(k => `<div><b>${esc(k)}</b> ${esc(GRADE_SAYS[k] || '')}</div>`).join('')}</details>`;
+  if (w.grade === 'PROVEN') return g.length < 2 ? '' : `<div class="weakest">Every link in this line is proven.${key}</div>`;
+  if (GRADE_RANK[w.grade] >= 5) return g.length < 4 ? '' : `<div class="weakest">Of the ${g.length} links in this line, ${known.map(k => `${n[k]} ${n[k] === 1 ? 'is' : 'are'} ${k}`).join(' and ')}.${key}</div>`;
+  return `<div class="weakest">Of the ${g.length} links in this line, ${known.map(k => `${n[k]} ${n[k] === 1 ? 'is' : 'are'} ${esc(k)}`).join(', ')}. Least certain: ${w.child === ROOT ? 'you' : linkTo(w.child)} to ${linkTo(w.parent)}.${key}</div>`;
 }
 // a thin link's look by evidence grade: proven and strong solid, probable in dashes, weaker in dots; fainter as it weakens
 function lineStyle(color, grade) {
@@ -782,13 +1162,20 @@ function updateEdges() {
 // write the tubes into their two batches: lit (solid) and faded (see-through)
 function syncTubes() {
   tubesDirty = false;
-  BT.solid.begin(edges.length); BT.fade.begin(edges.length);
+  BT.solid.begin(edges.length + bubbles.length); BT.fade.begin(edges.length + bubbles.length);
   edges.forEach(e => {
     if (!e.tube || !e.shown) return;
     const t = e.tube, len = _td.copy(t.b).sub(t.a).length() || 0.001, r = e.rNow || e.tubeR;
     _tq.setFromUnitVectors(_Y, _td.divideScalar(len));
     _tm.compose(t.mid, _tq, _ts.set(r, len, r));
     (e.on ? BT.solid : BT.fade).putMatrix(_tm, t.col, TP.tubeEm, e.on ? 1 : 0.05);
+  });
+  const ppu = innerHeight / (2 * Math.tan(deg(camera.fov) / 2)), cp = camera.position;
+  bubbles.forEach(b => {
+    const a = nodes[b.anchor].position, z = b.node.position; if (b.node.scale.x < 0.01) return;
+    const len = _td.copy(z).sub(a).length() || 0.001, r = Math.max(0.07, 0.7 * cp.distanceTo(z) / ppu);
+    _tp.copy(a).add(z).multiplyScalar(0.5); _tq.setFromUnitVectors(_Y, _td.divideScalar(len)); _tm.compose(_tp, _tq, _ts.set(r, len, r));
+    (b.lit ? BT.solid : BT.fade).putMatrix(_tm, _bc.setHex(colorOf(b.anchor)).lerp(_mc.setHex(TP.mute), 0.45), TP.tubeEm, b.lit ? 1 : 0.05);
   });
   BT.solid.end(); BT.fade.end();
 }
@@ -797,7 +1184,7 @@ buildEdges();
 updateEdges(cur);
 
 /* ---------- focus, filters, label visibility ---------- */
-let focusSet = null, focusId = null, hoverId = null, mode3 = true, arrivalsOn = false, yearOn = false, yearVal = 1776;
+let focusSet = null, focusId = null, hoverId = null, mode3 = true, arrivalsOn = false, yearOn = false, yearVal = 1900;
 function ancestorsOf(id, acc = new Set()) { parents(id).forEach(p => { if (!acc.has(p)) { acc.add(p); ancestorsOf(p, acc); } }); return acc; }
 function descendantsOf(id, acc = new Set()) { children(id).forEach(c => { if (!acc.has(c)) { acc.add(c); descendantsOf(c, acc); } }); return acc; }
 function relevant(id) {
@@ -810,9 +1197,10 @@ function aliveIn(id, y) { const p = P[id]; const b = p.by || null; if (!b) retur
 // the timeline's year, for someone not alive in it: 'unborn' (born later, or no birth year: an estimate must not
 // look like a fact) or 'dead' (died before it)
 function yearState(id) { const b = P[id].by; return !b || yearVal < b ? 'unborn' : 'dead'; }
+let litSet = null; // activeSet() as of the last applyHighlight: what hovering, picking and the names look at
 function activeSet(withYear = true) {
   let s = null;
-  if (focusSet) s = new Set(focusSet);
+  if (focusSet) s = new Set(focusSet); else if (openFam) s = new Set(openFam.lit);
   if (arrivalsOn) { const a = new Set(Object.keys(arrival)); s = s ? new Set([...s].filter(x => a.has(x))) : a; }
   if (yearOn && withYear) {
     const a = new Set(ids.filter(i => aliveIn(i, yearVal)));
@@ -823,35 +1211,24 @@ function activeSet(withYear = true) {
   if (s && stageHide.size) stageHide.forEach(x => s.delete(x)); // the chain to the opened person, still being lit
   return s;
 }
-// Relatives: All / Close (within two steps of the direct line) / None (the direct line only)
-let relLimit = 99;
-try { const v = parseInt(localStorage.getItem('treeRel'), 10); if (v >= 0) relLimit = v >= 7 ? 99 : v; } catch (err) { /* ignore */ } // 0-6 or 99; anything else = everyone
-let userRel = relLimit; // the setting in Maxwell's own view (the one saved), put back when the view returns to him
-const hiddenRel = x => { const id = baseOf(x); return !direct.has(id) && (hop[id] == null ? 99 : hop[id]) > relLimit; };
 function applyHighlight() {
-  const s = activeSet(), base = yearOn ? activeSet(false) : null;
+  const s = litSet = activeSet(), base = yearOn ? activeSet(false) : null;
   ids.forEach(id => {
     const hid = hiddenRel(id);
-    nodes[id].visible = !hid; if (nodes[id].userData.arr) nodes[id].userData.arr.visible = !hid;
+    nodes[id].visible = !hid;
     const on = !s || s.has(id), L = look[id];
     L.on = on; // lit people are solid (correct depth against lines and tubes); only faded people are see-through
     // timeline: three looks instead of two: alive = lit; not yet born = a faint outline only; died = muted solid
     L.state = yearOn && !on && (!base || base.has(id)) ? yearState(id) : null;
-    if (L.halo) { L.halo.op = (!on ? 0.02 : (id === focusId || id === hoverId) ? 0.95 : 0.5) * TP.haloOp / 0.5; if (id !== focusId) L.halo.s = 4.2; }
-    labels[id].element.classList.toggle('dim', !on);
-    labels[id].element.classList.toggle('hot', id === focusId || id === hoverId);
-    const ad = nodes[id].userData.arrDiv;
-    if (ad) ad.style.opacity = on ? '' : '0.1';
-    if (ad) { const big = arrivalsOn && (id === hoverId || id === focusId); ad.classList.toggle('mini', !big); ad.classList.toggle('lit', arrivalsOn); ad.textContent = big ? ad.dataset.full : '⚓'; }
+    haloOf(id); if (L.halo && id !== focusId) L.halo.s = 4.2;
   });
+  bubbles.forEach(b => { b.lit = !s ? b.n : b.members.reduce((n, m) => n + (s.has(m) ? 1 : 0), 0); });
   ghostIds.forEach(gid => { // per-line copies follow their person
     const b = baseOf(gid), on = !s || s.has(b);
     look[gid].on = on; look[gid].state = look[b].state;
-    labels[gid].element.classList.toggle('dim', !on);
-    labels[gid].element.classList.toggle('hot', b === focusId || b === hoverId);
   });
   edges.forEach(e => {
-    const shown = e.kind === 'couple' ? !hiddenRel(e.a) && !hiddenRel(e.b) : !hiddenRel(e.c) && !hiddenRel(e.ps[0]);
+    const out = x => hiddenRel(x) || !!folded[x], shown = e.kind === 'couple' ? !out(e.a) && !out(e.b) : !out(e.c) && !out(e.ps[0]);
     let on = true;
     // a couple's bar stays lit whenever a lit child line hangs from it, so no line ever starts in mid-air
     if (s) on = e.kind === 'couple' ? ((s.has(e.a) && s.has(e.b)) || ((s.has(e.a) || s.has(e.b)) && arr(F[e.fam].children).some(c => s.has(c))))
@@ -860,77 +1237,114 @@ function applyHighlight() {
     BL[e.cls].col(e.li, e.col, !shown ? 0 : on ? Math.min(1, e.base * (s ? 1.35 : 1)) : 0.03);
   });
   LINE_CLS.forEach(k => BL[k].flushCol());
-  tubesDirty = true; markNodes();
-}// Names never overlap: candidates are ranked (focus, you, Mayflower passengers, near direct ancestors,
+  tubesDirty = true; lastVis = 0; markNodes(); // lastVis = 0: the names follow in the very next frame
+}
+function haloOf(id) {
+  const L = look[id]; if (!L || !L.halo) return;
+  L.halo.op = (!L.on ? 0.02 : (id === focusId || id === hoverId) ? 0.95 : 0.5) * TP.haloOp / 0.5;
+}
+// pointing at someone changes only them and whoever was pointed at before, so it need not go through the whole tree
+function hoverTo(id) {
+  id = id || null; if (id === hoverId) return;
+  const old = hoverId; hoverId = id;
+  if (old) haloOf(old); if (id) haloOf(id);
+  lastVis = 0; markNodes();
+}
+// Names never overlap: candidates are ranked (focus, you, Mayflower passengers, near direct ancestors,
 // other direct ancestors, relatives; nearer first) and a name is shown only where it has room on screen.
-const labelSize = {};
-function prio(id) { if (id === focusId || id === hoverId) return 0; if (id === ROOT) return 1; if (MF.has(id) || NOTABLE[id]) return 2; if (direct.has(id)) return gen[id] <= 3 ? 3 : 4; return gen[id] <= 0 ? 5 : 6; }
+const labelSize = {}; let nameBoxes = []; // nameBoxes: where each name is on screen, so it can be clicked
+function prio(id) { if (id === focusId || id === hoverId) return 0; if (id === ROOT) return 1; if (openFam && !focusSet) return id === openFam.head ? 1 : fan.has(id) ? 2 + Math.min(1.5, (hop[id] || 0) / 10) : 5; if (MF.has(id) || NOTABLE[id]) return 2; if (direct.has(id)) return gen[id] <= 3 ? 3 : 4; return gen[id] <= 0 ? 5 : 6; }
 function updateLabelVisibility() {
-  const s = activeSet();
-  const W = innerWidth, H = innerHeight, L = dockLeft(), R = W - dockRight(), T = topH();
-  const cand = [], layerY = {}, pts = [];
+  const s = litSet;
+  // every measurement of the page first, in one go (reading sizes between changes makes the browser lay the page out again and again)
+  const W = innerWidth, H = innerHeight, Lx = dockLeft(false), L = dockLeft(), R = W - dockRight(), T = topH(), B = H - dockBottom();
+  tagsOn.forEach(t => { const id = t.node.userData.id; if (t.on && t === labels[id] && !labelSize[id]) { const el = t.el.firstChild; if (el.offsetWidth) labelSize[id] = [el.offsetWidth, el.offsetHeight]; } });
+  layerObjs.forEach(o => { if (!o.w) o.w = o.el.offsetWidth; });
+  // names and captions also keep out from under the buttons at the right, the Relatives readout and the ring plan
+  const under = narrow() ? [] : ['#views', '#relLabel:not(.all)', '#plan', '#fambar'].map(q => $(q)).filter(Boolean).map(el => { const q = el.getBoundingClientRect(); return [q.left - 4, q.top - 4, q.right + 4, q.bottom + 4]; }).filter(q => q[2] - q[0] > 9);
+  const cand = [], layerY = {}, seen = new Uint8Array(Math.ceil(W / OCC) * Math.ceil(H / OCC)), ow = Math.ceil(W / OCC);
   const pxPerUnit = H / (2 * Math.tan(deg(camera.fov) / 2)); // screen pixels per world unit at distance 1
   // for the "Lost?" chip (plan.js): how many people are in the free area, how many of the direct line, how far out the tree reaches
   const vs = { n: 0, nDirect: 0, focusOn: false, outR: 0, minY: Infinity, maxY: -Infinity };
-  const Bv = H - dockBottom();
+  const was = new Set(); tagsOn.forEach(t => { if (t.visible) was.add(t); });
+  const show = new Set(), cards = new Set();
   ids.forEach(id => {
-    if (!nodes[id].visible) { labels[id].visible = false; setCard(id, false); return; } // hidden by the Relatives switch
-    const wp = nodes[id].getWorldPosition(tmpV);
+    const m = nodes[id]; if (!m.visible) return; // hidden by the Relatives switch
+    const wp = tmpV.copy(m.position), isD = direct.has(id);
     vs.outR = Math.max(vs.outR, Math.hypot(wp.x, wp.z)); vs.minY = Math.min(vs.minY, wp.y); vs.maxY = Math.max(vs.maxY, wp.y);
     const d = camera.position.distanceTo(wp);
     const v = tmpV.project(camera);
     const onScreen = v.z < 1 && Math.abs(v.x) <= 1.05 && Math.abs(v.y) <= 1.05;
-    const sx = (v.x + 1) / 2 * W, sy = (1 - v.y) / 2 * H;
-    if (onScreen && sx > L && sx < R && sy > T && sy < Bv) { vs.n++; if (direct.has(id)) vs.nDirect++; if (id === focusId) vs.focusOn = true; }
-    const rpx = nodeR(id) * pxPerUnit / Math.max(d, 0.01); // the sphere's radius on screen
-    const hi = onScreen && rpx > 12; if (look[id].hi !== hi) { look[id].hi = hi; nodesDirty = true; }
-    if (onScreen && (!s || s.has(id)) && sx > L && sx < R) { (layerY[gen[id]] = layerY[gen[id]] || []).push(sy); pts.push(sx, sy); }
-    const big = direct.has(id) || MF.has(id) || gen[id] <= 0;
+    const rpx = m.scale.x * pxPerUnit / Math.max(d, 0.01); // the sphere's radius on screen
+    const lod = onScreen ? lodOf(rpx) : Math.min(1, lodOf(rpx)); if (look[id].lod !== lod) { look[id].lod = lod; nodesDirty = true; }
+    if (!onScreen) return;
+    const sx = (v.x + 1) / 2 * W, sy = (1 - v.y) / 2 * H, lit = !s || s.has(id), inX = sx > L && sx < R;
+    if (inX && sy > T && sy < B) { vs.n++; if (isD) vs.nDirect++; if (id === focusId) vs.focusOn = true; }
+    if (lit && inX) { (layerY[gen[id]] = layerY[gen[id]] || []).push(sy); if (sx >= 0 && sy >= 0 && sx < W && sy < H) seen[Math.floor(sy / OCC) * ow + Math.floor(sx / OCC)] = 1; }
+    if (folded[id] && id !== hoverId) return; // in a bubble, which carries the name
+    // the little arrival anchors: always with Arrivals on, else only close enough to tell whose they are
+    if (m.userData.arr && (arrivalsOn || rpx > 5)) show.add(m.userData.arr);
+    const big = isD || MF.has(id) || gen[id] <= 0;
     let vis = s ? s.has(id) && (big || s.size < 80 ? true : d < 140) : (big ? true : d < 80);
-    if (id === focusId || id === hoverId || id === ROOT) vis = true;
-    if (!vis || !onScreen) { labels[id].visible = false; setCard(id, false); return; }
-    cand.push({ id, d, x: sx, y: sy - rpx, p: prio(id), rpx }); // y: the top of the sphere, where the name hangs
+    if (id === focusId || id === hoverId || id === ROOT || (lit && fan.has(id))) vis = true;
+    if (vis) cand.push({ id, d: fan.has(id) ? 900 - (branchN[id] || 0) : was.has(labels[id]) ? d * 0.8 : d, x: sx, y: sy - rpx, p: prio(id), rpx }); // y: the top of the sphere, where the name hangs
   });
   // per-line copies: named like a distant direct ancestor, below the main people in priority
   ghostIds.forEach(gid => {
-    const m = nodes[gid], b = baseOf(gid), wp = m.getWorldPosition(tmpV), d = camera.position.distanceTo(wp), v = tmpV.project(camera);
+    const m = nodes[gid], b = baseOf(gid), wp = tmpV.copy(m.position), d = camera.position.distanceTo(wp), v = tmpV.project(camera);
     const onScreen = v.z < 1 && Math.abs(v.x) <= 1.05 && Math.abs(v.y) <= 1.05, sx = (v.x + 1) / 2 * W, sy = (1 - v.y) / 2 * H;
     const rpx = nodeR(b) * 0.8 * pxPerUnit / Math.max(d, 0.01);
-    const hi = onScreen && rpx > 12; if (look[gid].hi !== hi) { look[gid].hi = hi; nodesDirty = true; }
-    if (!onScreen || (s && !s.has(b)) || (!s && d > 160 && b !== hoverId)) { labels[gid].visible = false; return; }
-    cand.push({ id: gid, d, x: sx, y: sy - rpx, p: b === hoverId || b === focusId ? 0 : 4.5, rpx, ghost: true });
+    const lod = onScreen ? lodOf(rpx) : Math.min(1, lodOf(rpx)); if (look[gid].lod !== lod) { look[gid].lod = lod; nodesDirty = true; }
+    if (!onScreen || (s && !s.has(b)) || (!s && d > 160 && b !== hoverId)) return;
+    cand.push({ id: gid, d: was.has(labels[gid]) ? d * 0.8 : d, x: sx, y: sy - rpx, p: b === hoverId || b === focusId ? 0 : 4.5, rpx, ghost: true });
   });
+  // folded families: the big ones are named before most people, the small ones when there is room
+  bubbles.forEach(b => {
+    const wp = tmpV.copy(b.node.position), d = camera.position.distanceTo(wp), v = tmpV.project(camera);
+    b.rpx = b.r * pxPerUnit / Math.max(d, 0.01);
+    if (v.z >= 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05 || (!b.lit && b.id !== hoverId)) return;
+    const mine = openFam && b.fan;
+    cand.push({ id: b.id, d: (was.has(labels[b.id]) ? 800 : 1000) - b.n * 0.5, x: (v.x + 1) / 2 * W, y: (1 - v.y) / 2 * H - b.rpx * 0.96, p: b.id === hoverId ? 0 : b.n >= 60 || mine ? 1.8 : b.n >= 20 ? 3.5 : 4.6, rpx: b.rpx, ghost: true, len: famName(b).length + 5 });
+  });
+  // nearer first within each rank; a name already showing counts as a little nearer, so names do not flicker as the tree turns
   cand.sort((a, b) => a.p - b.p || a.d - b.d);
   // close up, the nearest few people show a small card (picture, dates, how they are related) instead of a bare name
-  let nCard = 0;
-  cand.forEach(c => { if (c.ghost) return; const want = c.rpx > 34 && nCard < 6; if (want) nCard++; setCard(c.id, want); });
-  const placed = updateRuler(layerY, pts); // captions first; names keep clear of them
-  const boxOf = c => {
-    const el = labels[c.id].element.firstChild;
-    let sz = labelSize[c.id];
-    if (!sz && el.offsetWidth) sz = labelSize[c.id] = [el.offsetWidth, el.offsetHeight];
-    const w = sz ? sz[0] : el.textContent.length * 6.6 + 12, h = sz ? sz[1] : 17;
+  cand.forEach(c => { if (!c.ghost && c.rpx > 34 && cards.size < 6) cards.add(c.id); });
+  const boxOf = (c, card) => {
+    const sz = labels[c.id].card === card ? labelSize[c.id] : null;
+    const w = sz ? sz[0] : card ? 230 : (c.len || shortName(P[baseOf(c.id)].name).length + 9) * 6.4 + 14, h = sz ? sz[1] : card ? 70 : 17;
     return [c.x - w / 2 - 3, c.y - 7 - h, c.x + w / 2 + 3, c.y - 4]; // the box sits just above its anchor
   };
-  const B = H - dockBottom();
+  // the selected person's and your own name first, then the captions, then everyone else round them
+  const slide = (c, b) => c.x > L && c.x < R ? Math.max(L - b[0], Math.min(0, R - b[2])) : 0; // near the edge these slide inward instead of being cut off
+  const placed = updateRuler(layerY, seen, ow, { W, H, T, B, Lmin: Lx + 6, R }, under, cand.filter(c => c.p <= 1).map(c => { const b = boxOf(c, cards.has(c.id)), dx = slide(c, b); return [b[0] + dx, b[1], b[2] + dx, b[3]]; }));
   const fits = b => b[0] > L && b[2] < R && b[1] > T && b[3] < B && !placed.some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]);
-  cand.forEach(c => {
-    let b = boxOf(c);
-    let ok = c.p <= 1 || fits(b);
+  const names = [], room = openFam ? (R - L) * (B - T) / 6500 : Math.max(narrow() ? 9 : 16, Math.min(s ? 44 : 32, (R - L) * (B - T) / (s ? 17000 : 27000))); // more names than this cannot fit: stop looking
+  for (const c of cand) {
+    if (names.length > room && c.p > 1) break;
+    let card = cards.has(c.id), b = boxOf(c, card), ok = c.p <= 1 || fits(b);
     // a card with no room falls back to the plain name, which may still fit
-    if (!ok && labels[c.id].element.firstChild.classList.contains('card')) { setCard(c.id, false); b = boxOf(c); ok = fits(b); }
-    labels[c.id].visible = ok;
-    if (ok) placed.push(b);
-  });
+    if (!ok && card) { card = false; b = boxOf(c, false); ok = fits(b); }
+    if (!ok) continue;
+    const dx = c.p <= 1 ? slide(c, b) : 0;
+    labels[c.id].dx = dx; b[0] += dx; b[2] += dx;
+    placed.push(b); names.push({ id: c.id, b, card }); show.add(labels[c.id]);
+  }
+  // now the changes
+  tagsOn.forEach(t => { if (!show.has(t)) t.visible = false; });
+  show.forEach(t => showTag(t, true));
+  names.forEach(n => { if (bubById[n.id]) { styleBubble(bubById[n.id]); return; } if (!n.id.includes('~')) setCard(n.id, n.card); styleTag(n.id); });
+  show.forEach(t => { if (t !== labels[t.node.userData.id] && !bubById[t.node.userData.id]) styleAnchor(t.node.userData.id); });
+  nameBoxes = names.map(n => ({ id: bubById[n.id] ? n.id : baseOf(n.id), b: [n.b[0] + 3, n.b[1], n.b[2] - 3, n.b[3]] }));
   const cp = camera.position;
   vs.inside = mode3 && Math.hypot(cp.x, cp.z) < vs.outR * 0.95 && cp.y > vs.minY - 5 && cp.y < vs.maxY + 5;
   emit('view', vs);
 }
+const OCC = 12; // size in pixels of the squares used to tell where people are on screen (for placing the captions)
 function setCard(id, on) {
-  const inner = labels[id].element.firstChild;
-  if (inner.classList.contains('card') === on) return;
-  inner.classList.toggle('card', on);
-  inner.innerHTML = on ? cardHTML(id) : nodes[id].userData.nameHTML;
+  const t = labels[id]; if (!!t.card === on) return;
+  t.card = on; const inner = t.element.firstChild;
+  inner.classList.toggle('card', on); inner.innerHTML = on ? cardHTML(id) : nameHTML(id);
   delete labelSize[id];
 }
 function cardHTML(id) {
@@ -947,24 +1361,24 @@ function portraitOf(id) {
 // generation captions sit in a ruler at the left edge of the free area, level with the people of their layer on screen
 // Each generation caption hangs off its own ring: from the ring's left-most point round the ring, the first spot
 // where the caption covers nobody and no other caption. In 2D it sits at the left of its row.
-function updateRuler(layerY, pts) {
-  const W = innerWidth, H = innerHeight, T = topH(), Lmin = dockLeft(false) + 6, R = W - dockRight(), v = new THREE.Vector3();
-  const placed = [];
+function updateRuler(layerY, seen, ow, { W, H, T, B, Lmin, R }, under, first) {
+  const v = new THREE.Vector3(), placed = [...under, ...first];
   const clear = b => {
-    if (b[0] < Lmin || b[2] > R || b[1] < T + 4 || b[3] > H - dockBottom() - 4) return false;
+    if (b[0] < Lmin || b[2] > R || b[1] < T + 4 || b[3] > B - 4) return false;
     if (placed.some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] + 2 && b[3] > q[1] - 2)) return false;
-    for (let i = 0; i < pts.length; i += 2) if (pts[i] > b[0] - 6 && pts[i] < b[2] + 6 && pts[i + 1] > b[1] - 6 && pts[i + 1] < b[3] + 6) return false;
+    const x0 = Math.max(0, Math.floor(b[0] / OCC)), x1 = Math.min(ow - 1, Math.floor(b[2] / OCC)), y1 = Math.floor(Math.min(b[3], H - 1) / OCC);
+    for (let y = Math.max(0, Math.floor(b[1] / OCC)); y <= y1; y++) for (let x = x0; x <= x1; x++) if (seen[y * ow + x]) return false;
     return true;
   };
   layerObjs.slice().sort((a, b) => b.g - a.g).forEach(o => {
-    const el = o.el, w = el.offsetWidth || 180;
+    const el = o.el, w = o.w || 180;
     let at = null;
-    if (layerY[o.g]) {
+    if (layerY[o.g] && !openFam) { // an opened family needs the room for its names
       if (mode3) {
         const cands = [];
         for (let k = 0; k < 72; k++) {
           const a = k / 72 * Math.PI * 2;
-          v.set(Math.cos(a) * o.r, o.g * LAYER, Math.sin(a) * o.r).project(camera);
+          v.set(Math.cos(a) * o.r, yOf(o.g), Math.sin(a) * o.r).project(camera);
           if (v.z < 1) cands.push({ x: (v.x + 1) / 2 * W, y: (1 - v.y) / 2 * H });
         }
         cands.sort((a, b) => a.x - b.x);
@@ -976,35 +1390,35 @@ function updateRuler(layerY, pts) {
           if (clear(left)) { at = left; break; }
         }
       } else {
-        v.set(0, o.g * LAYER * Y2D, 0).project(camera);
+        v.set(0, yOf(o.g) * Y2D, 0).project(camera);
         const y = (1 - v.y) / 2 * H, b = [Lmin, y - 11, Lmin + w, y + 11];
         if (clear(b)) at = b;
       }
     }
-    el.style.display = at ? '' : 'none';
+    if (!!at !== o.on) { o.on = !!at; el.style.display = at ? '' : 'none'; }
     if (at) { el.style.transform = `translate(${Math.round(at[0])}px, ${Math.round(at[1] + 11)}px)`; placed.push(at); }
   });
   return placed;
 }
 const tmpV = new THREE.Vector3();
 const $ = s => document.querySelector(s);
-function topH() { return $('#topbar').offsetHeight; }
+function topH() { const b = $('#topbar'); return b.offsetTop + b.offsetHeight; } // the bottom edge of the top bar
 function dockLeft(withRuler = true) {
-  if (innerWidth <= 700) return 0;
+  if (narrow()) return 0;
   const a = ['#legend', '#arrlist', '#listview'].map(s => $(s)).find(x => !x.hidden);
-  return (a ? a.offsetWidth : 0) + (withRuler ? rulerW() : 0);
+  return (a ? a.offsetWidth : 0) + (withRuler && !openFam ? rulerW() : 0);
 }
 let _rw = 0;
-function rulerW() { if (!_rw) { const w = Math.max(0, ...layerObjs.map(o => o.el.offsetWidth)); if (!w) return 200; _rw = w + 18; } return _rw; }
-function dockRight() { return innerWidth > 700 && !$('#panel').hidden ? $('#panel').offsetWidth : 0; }
+function rulerW() { if (!_rw) { const w = Math.max(0, ...layerObjs.map(o => o.w || o.el.offsetWidth)); if (!w) return 200; _rw = w + 18; } return _rw; }
+function dockRight() { return !narrow() && !$('#panel').hidden ? $('#panel').offsetWidth : 0; }
 // Phone layout (700px wide or less): the person's page is a bottom sheet (half open, or full height; drag or tap its
 // grip) and Fit, You, Relatives and Shared sit in a strip at the bottom, so the tree is framed in the space above them.
-const narrow = () => innerWidth <= 700;
+const narrow = () => innerWidth <= 820 || innerHeight <= 500; // a phone, upright or on its side
 let sheetFull = false, sheetDrag = null;
 function sheetH(full) { return full ? innerHeight - topH() - 20 : Math.round(Math.max(200, innerHeight * 0.42)); }
 function curSheet() { return sheetDrag != null ? sheetDrag : sheetH(sheetFull); }
 function dockBottom() {
-  if (!narrow()) return 0;
+  if (!narrow()) { const t = $('#timeline'); return t.hidden || !t.offsetHeight ? 0 : t.offsetHeight + 14; } // the open timeline: the tree is framed above it
   const v = $('#views'), vh = v.offsetHeight ? v.offsetHeight + 8 : 0;
   return vh + ($('#panel').hidden ? 0 : curSheet());
 }
@@ -1013,12 +1427,15 @@ function dockBottom() {
 let tween = null;
 // "reduce motion" in the operating system: camera moves and morphs jump straight to the end, and the glow does not pulse
 const calmMQ = matchMedia('(prefers-reduced-motion: reduce)'), calm = () => calmMQ.matches;
-function flyTo(tgt, camPos, ms = 700) { if (calm()) ms = 1; tween = { t0: performance.now(), ms, fromT: controls.target.clone(), toT: tgt.clone(), fromC: camera.position.clone(), toC: camPos.clone() }; }
+function flyTo(tgt, camPos, ms = 700) { if (calm()) ms = 1; zoomLeft = 0; tween = { t0: performance.now(), ms, fromT: controls.target.clone(), toT: tgt.clone(), fromC: camera.position.clone(), toC: camPos.clone() }; }
 // people you have opened, for Back / Forward (Alt+Left / Alt+Right, or the arrows at the top of a person's page)
 let hist = [], hpos = -1;
 function focusPerson(id, fly = true, fromHist = false) {
+  const isNew = !fromHist && (hist[hpos] !== id || !focusId);
   if (!fromHist && hist[hpos] !== id) { hist = hist.slice(0, hpos + 1); hist.push(id); hpos = hist.length - 1; }
-  if (hiddenRel(id)) setRel(99); // opening someone the Relatives switch hides shows everyone again
+  navState(id, isNew);
+  if (openFam && (id === ROOT || !openFam.lit.has(id))) closeFamily(true); // someone from elsewhere: put the tree back first
+  reveal(id); // someone left out by the slider, or folded into a family, is brought out as themselves
   endSpot();
   focusId = id; focusSet = relevant(id); pulseUntil = performance.now() + 6000; // the glow breathes for a few seconds, then holds still
   const k = kin(id); if (k) k.path.forEach(x => focusSet.add(x)); // light the way from you to them
@@ -1027,15 +1444,37 @@ function focusPerson(id, fly = true, fromHist = false) {
   if (staged) document.querySelectorAll('#panel .kinpath li').forEach((li, i, all) => { if (i < all.length - 1 && stageHide.has(k.path[i])) li.classList.add('pending'); }); $('#btnMayflower').classList.remove('on'); $('#btnNotable').classList.remove('on');
   emit('focus', id);
   // on a phone the page covers the lower part: frame the lit chain from you to them in the space above it
-  if (fly && narrow() && k && k.path.length > 1) fitPoints(k.path.map(x => nodes[x].position.clone()), null, 700);
+  if (fly && narrow() && k && k.path.length > 1) fitPoints(k.path.map(x => spotOf(x).clone()), null, 700);
+  else if (fly && openFam && fan.has(id)) fitPoints([id, ...parents(id), ...spouses(id), ...children(id)].filter(x => fan.has(x)).flatMap(x => { const p = spotOf(x); return [p.clone(), p.clone().add(new THREE.Vector3(9, 9, 9)), p.clone().add(new THREE.Vector3(-9, -9, -9))]; }), mode3 ? openFam.dir : new THREE.Vector3(0, 0, 1)); // with their nearest family
   else if (fly) {
-    const p = nodes[id].position.clone();
-    const dir = camera.position.clone().sub(controls.target).normalize();
+    const p = spotOf(id).clone();
+    const dir = openFam && mode3 && fan.has(id) ? openFam.dir.clone().normalize() : camera.position.clone().sub(controls.target).normalize();
     flyTo(p, p.clone().add(dir.multiplyScalar(mode3 ? 48 : 60)));
   }
 }
-function goHist(step) { const n = hpos + step; if (n < 0 || n >= hist.length) return; hpos = n; focusPerson(hist[n], true, true); }
-function clearFocus() { endSpot(); stopStage(); focusId = null; focusSet = null; applyHighlight(); closePanel(); $('#btnMayflower').classList.remove('on'); $('#btnNotable').classList.remove('on'); emit('clear'); }
+function goHist(step) { const now = history.state || {}; if (now.p === focusId && now.n === hpos && !now.rec && !now.ui && hist[hpos + step]) { history.go(step); return; } const n = hpos + step; if (n < 0 || n >= hist.length) return; hpos = n; focusPerson(hist[n], true, true); }
+// The browser's own Back button (and the back swipe on a phone) steps back through the people opened, and from the
+// first of them to the tree with nothing open, instead of leaving the page.
+function navState(id, push) {
+  try {
+    const st = { p: id, n: hpos }, now = history.state || {};
+    if (!push && now.rec) { history.replaceState(Object.assign({}, now, st), '', location.href); return; }
+    if (!push && now.ui) st.ui = now.ui;
+    const url = window.__records ? window.__records.cleanURL() : location.href;
+    if (push) history.pushState(st, '', url); else history.replaceState(st, '', url);
+  } catch (err) { /* some browsers limit how often this may be called */ }
+}
+addEventListener('popstate', e => {
+  if (window.__records && window.__records.back(e)) return; // the Records page and the reader
+  if (window.__front && window.__front.back(e)) return; // a list, the timeline or the map
+  const st = e.state || {}, lb = $('#lightbox');
+  if (!lb.hidden) { lb.hidden = true; navState(focusId, true); return; } // Back closes an enlarged picture first
+  if (st.p && P[st.p]) {
+    if (hist[st.n] === st.p) hpos = st.n; else { hist.push(st.p); hpos = hist.length - 1; }
+    focusPerson(st.p, true, true);
+  } else if (focusId || focusSet) clearFocus();
+});
+function clearFocus() { if (focusId) navState(null, false); endSpot(); stopStage(); focusId = null; focusSet = null; applyHighlight(); closePanel(); $('#btnMayflower').classList.remove('on'); $('#btnNotable').classList.remove('on'); emit('clear'); }
 
 /* ---------- spotlight: light one family line, one person's descendants, or all of someone's lines; dim the rest ----------
    Nobody is hidden: the rest of the tree is only dimmed. Press the same control again, Esc, Reset or open someone
@@ -1111,17 +1550,13 @@ document.addEventListener('click', e => { const b = e.target.closest('.lineBtn[d
 let morph = null;
 function setMode(three) {
   mode3 = three;
-  morph = { t0: performance.now(), ms: calm() ? 1 : 900, from: {}, to: three ? pos3 : pos2 };
-  ids.forEach(id => morph.from[id] = nodes[id].position.clone());
-  // per-line copies of shared ancestors morph with everyone else
-  morph.extra = ghostIds.map(gid => ({ m: nodes[gid], from: nodes[gid].position.clone(), to: (three ? pos3 : pos2)[gid] }));
+  startMorph(snapshot(), 900);
   ringObj.visible = three; invalidate();
   controls.enableRotate = three; applyScheme();
   document.body.classList.toggle('flat', !three);
   const fb = $('#btnFlat'); if (fb) { fb.textContent = three ? 'Flat' : '3D'; fb.setAttribute('aria-pressed', !three); fb.classList.toggle('on', !three);
     fb.title = three ? 'Open the cone out flat: one generation per row, no turning, pan and zoom only (D)' : 'Back to the 3D tree (D)'; }
-  if (three) goHome(900);
-  else fitPoints(ids.map(i => pos2[i]), new THREE.Vector3(0, 0, 1), 900);
+  goHome(900);
   emit('mode', three);
 }
 
@@ -1134,7 +1569,7 @@ function fitPoints(pts, dir, ms = 700) {
   const up = Math.abs(d.y) > 0.98 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 1, 0);
   const right = new THREE.Vector3().crossVectors(up, d).normalize(), upv = new THREE.Vector3().crossVectors(d, right);
   const freeW = Math.max(200, innerWidth - dockLeft() - dockRight()), freeH = Math.max(160, innerHeight - topH() - dockBottom());
-  const tv = Math.tan(deg(camera.fov) / 2) * freeH / innerHeight * 0.9, th = Math.tan(deg(camera.fov) / 2) * freeW / innerHeight * 0.82;
+  const tv = Math.tan(deg(camera.fov) / 2) * Math.max(100, freeH - 44) / innerHeight * 0.95, th = Math.tan(deg(camera.fov) / 2) * freeW / innerHeight * 0.82;
   // smallest distance at which every point is inside the free area: D >= depth + offset / tan(half-angle)
   let dist = 12; const q = new THREE.Vector3();
   pts.forEach(p => { q.copy(p).sub(c); dist = Math.max(dist, q.dot(d) + Math.max(Math.abs(q.dot(right)) / th, Math.abs(q.dot(upv)) / tv)); });
@@ -1143,15 +1578,20 @@ function fitPoints(pts, dir, ms = 700) {
 function fitView(set, dir, ms) { fitPoints((set ? [...set] : ids).map(id => (mode3 ? pos3 : pos2)[id]), dir, ms); }
 // the opening view frames the direct line and close relatives (the outer bands of distant cousins would
 // otherwise shrink the tree into a corner); Fit still frames everything shown
-function goHome(ms = 700) {
-  const core = ids.filter(id => !hiddenRel(id) && (hop[id] == null ? 99 : hop[id]) <= 2);
-  if (!mode3) { fitPoints((core.length ? core : ids).map(id => pos2[id]), new THREE.Vector3(0, 0, 1), ms); return; } // the flat view: straight on
-  fitPoints((core.length ? core : ids).map(id => pos3[id]), HOME.pos.clone().sub(HOME.tgt), ms);
+function goHome(ms = 700, keepDir) {
+  const at = mode3 ? 'p3' : 'p2', S = mode3 ? pos3 : pos2, pts = [];
+  const mine = id => openFam ? fan.has(id) || id === openFam.head : !hiddenRel(id) && !folded[id];
+  ids.forEach(id => { if (mine(id)) pts.push(S[id]); });
+  bubbles.forEach(b => { if (openFam && !b.fan) return; const p = b[at]; [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].forEach(k => pts.push(new THREE.Vector3(p.x + k[0] * b.r, p.y + k[1] * b.r, p.z + k[2] * b.r))); });
+  const dir = !mode3 ? new THREE.Vector3(0, 0, 1) : openFam ? openFam.dir : keepDir ? null : HOME.pos.clone().sub(HOME.tgt);
+  fitPoints(pts.length ? pts : ids.map(id => S[id]), dir, ms);
+  if (openFam) openFam.dist = tween.toC.distanceTo(tween.toT);
 }
 const VIEWS = { front: [0, 0, 1], back: [0, 0, -1], right: [1, 0, 0], left: [-1, 0, 0], top: [0.001, 1, 0.003], bottom: [0.001, -1, 0.003], iso: [1, 0.82, 1], dimetric: [0.42, 0.34, 1], trimetric: [0.62, 0.42, 1] };
 function setView(v) {
   if (v === 'me') return focusPerson(ROOT);
-  if (v === 'fit') return fitView(activeSet());
+  if (v === 'whole') { if (openFam) closeFamily(true); return goHome(700, true); }
+  if (v === 'fit') return focusSet ? fitView(activeSet()) : goHome(700, true);
   if (v === 'flat') return setMode(!mode3); // the flat view and back (the Flat / 3D button, or D)
   if (!mode3) return;
   fitView(activeSet(), new THREE.Vector3(...VIEWS[v]));
@@ -1165,10 +1605,12 @@ function pick(ev) {
   mouse.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(mouse, camera);
   // the spheres are drawn in batches, so the ray is tested against each visible lit sphere directly (nearest wins)
-  const s = activeSet(), o = ray.ray.origin, d = ray.ray.direction;
+  const mx = ev.clientX - r.left, my = ev.clientY - r.top;
+  const nb = nameBoxes.find(n => mx >= n.b[0] && mx <= n.b[2] && my >= n.b[1] && my <= n.b[3]); if (nb) return nb.id;
+  const s = litSet, o = ray.ray.origin, d = ray.ray.direction;
   let best = null, bt = Infinity;
   const test = x => {
-    const m = nodes[x]; if (!m.visible) return;
+    const m = nodes[x]; if (!m.visible || folded[x]) return;
     const b = baseOf(x); if (s && !s.has(b)) return;
     const r = m.scale.x, ox = m.position.x - o.x, oy = m.position.y - o.y, oz = m.position.z - o.z;
     const tc = ox * d.x + oy * d.y + oz * d.z; if (tc < 0) return;
@@ -1176,20 +1618,25 @@ function pick(ev) {
     const th = tc - Math.sqrt(r * r - d2); if (th < bt) { bt = th; best = b; }
   };
   ids.forEach(test); ghostIds.forEach(test);
-  if (!best && ev.pointerType === 'touch') best = pickNear(ev.clientX - r.left, ev.clientY - r.top, r.width, r.height, s);
+  bubbles.forEach(b => { // a family
+    const p = b.node.position, r = b.node.scale.x, ox = p.x - o.x, oy = p.y - o.y, oz = p.z - o.z, tc = ox * d.x + oy * d.y + oz * d.z; if (tc < 0) return;
+    const d2 = ox * ox + oy * oy + oz * oz - tc * tc; if (d2 > r * r) return;
+    const th = tc - Math.sqrt(r * r - d2) + (b.lit ? 0 : 1e4); if (th < bt) { bt = th; best = b.id; }
+  });
+  if (!best) best = pickNear(mx, my, r.width, r.height, s, ev.pointerType === 'touch' ? 22 : 7);
   return best; // a per-line copy opens the person themself
 }
-// a finger is wider than a sphere: on touch, a tap that hits nobody opens the nearest person shown within about
-// 22 pixels; when two are about as near, someone on the direct line wins
-function pickNear(x, y, w, h, s) {
-  let best = null, bd = 22 * 22, bDirect = false;
+// a finger is wider than a sphere, and from far off a sphere is only a few pixels wide: a tap or click that hits nobody
+// opens the nearest person shown within `reach` pixels; when two are about as near, someone on the direct line wins
+function pickNear(x, y, w, h, s, reach) {
+  let best = null, bd = reach * reach, bDirect = false;
   const v = new THREE.Vector3();
   const test = id => {
-    const m = nodes[id]; if (!m.visible) return;
+    const m = nodes[id]; if (!m.visible || folded[id]) return;
     const b = baseOf(id); if (s && !s.has(b)) return;
     v.copy(m.position).project(camera); if (v.z > 1) return;
     const dx = (v.x + 1) / 2 * w - x, dy = (1 - v.y) / 2 * h - y, d2 = dx * dx + dy * dy;
-    if (d2 > 22 * 22) return;
+    if (d2 > reach * reach) return;
     const isD = direct.has(b);
     // nearer wins, but within about 4 pixels of each other the direct line is preferred
     const near = Math.sqrt(d2), cur = Math.sqrt(bd);
@@ -1200,6 +1647,8 @@ function pickNear(x, y, w, h, s) {
 }
 let downAt = null;
 renderer.domElement.addEventListener('pointerdown', e => { downAt = e.button === 0 ? [e.clientX, e.clientY] : null; });
+// taking hold of the tree stops a camera move that is under way, so the hand always wins
+renderer.domElement.addEventListener('pointerdown', e => { if (e.pointerType === 'touch' || e.button === 1 || scheme === 'std') { tween = null; zoomLeft = 0; } }, true);
 // Solid Edge controls turn with the middle button, so a left-drag does nothing. After two such drags, offer the
 // standard controls once per visit (the choice stays the visitor's; nothing switches by itself).
 let leftDrags = 0, stdOffered = false;
@@ -1213,7 +1662,7 @@ renderer.domElement.addEventListener('pointerup', e => {
 document.addEventListener('click', e => { if (e.target.closest('#toast [data-std]')) { setScheme('std'); toast('Standard mouse controls: left-drag turns, right-drag pans, the wheel zooms. Press <b>?</b> to switch back.', 5000); } });
 renderer.domElement.addEventListener('pointerup', e => {
   if (e.button !== 0 || !downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
-  const id = pick(e); if (id) focusPerson(id);
+  const id = pick(e); if (bubById[id]) openFamily(bubById[id]); else if (id) focusPerson(id);
 });
 renderer.domElement.addEventListener('dblclick', e => { if (!pick(e)) clearFocus(); });
 
@@ -1237,7 +1686,7 @@ function applyScheme() {
   $('#keysTable').innerHTML = schemeRows(!std).concat([['Click', 'Open a person'], ['Esc', 'Clear the selection'], ['T', 'Top view: the rings seen from above' + (std ? '' : ' (the browser keeps Ctrl+T for a new tab)')], ['D', 'Flat view and back (also the Flat button)']])
     .map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('');
   $('#keysHint').innerHTML = `Press <b>?</b> for all shortcuts, or to switch to ${std ? 'Solid Edge mouse controls (middle-drag rotates)' : 'standard mouse controls (left-drag rotates)'}.`;
-  $('#views [data-v="fit"]').title = std ? 'Fit (F or Home)' : 'Fit (F, or double-click the middle button)';
+  $('#views [data-v="whole"]').title = 'Show the whole tree again (F fits what is lit' + (std ? ')' : '; double-click the middle button fits everything)');
 }
 // mouse and keyboard rows for a scheme; the Ctrl + letter views are Solid Edge only (in Standard the browser keeps Ctrl+F, Ctrl+R and the rest)
 function schemeRows(se) {
@@ -1260,29 +1709,37 @@ function screenToPlane(cx, cy) {
   const p = new THREE.Vector3();
   return ray.ray.intersectPlane(plane, p) ? p : controls.target.clone();
 }
+let zoomLeft = 0, zoomXY = null, lastFrame = 0; // the part of a wheel turn still to be shown (see frame)
 function zoomAt(f, cx, cy) {
   const dist = camera.position.distanceTo(controls.target);
   const nd = THREE.MathUtils.clamp(dist * f, 1.2, 1200); f = nd / dist;
   const c = cx == null ? controls.target.clone() : screenToPlane(cx, cy);
-  tween = null;
+  tween = null; invalidate();
   controls.target.sub(c).multiplyScalar(f).add(c);
   camera.position.sub(c).multiplyScalar(f).add(c);
 }
 function panBy(dx, dy) {
   const dist = camera.position.distanceTo(controls.target) * 0.12;
   const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0), up = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1);
-  const m = right.multiplyScalar(dx * dist).add(up.multiplyScalar(-dy * dist));
-  flyTo(controls.target.clone().add(m), camera.position.clone().add(m), 200);
+  const m = right.multiplyScalar(dx * dist).add(up.multiplyScalar(-dy * dist)), at = headingFor();
+  flyTo(at.t.add(m), at.c.add(m), 200);
 }
+// where a camera move under way will end (else where the camera is): each press of an arrow key adds to the last one,
+// so holding the key down turns the tree steadily
+function headingFor() { return tween ? { t: tween.toT.clone(), c: tween.toC.clone() } : { t: controls.target.clone(), c: camera.position.clone() }; }
 function rotateBy(dx, dy, step) {
-  const off = camera.position.clone().sub(controls.target), s = new THREE.Spherical().setFromVector3(off);
+  const at = headingFor(), s = new THREE.Spherical().setFromVector3(at.c.sub(at.t));
   s.theta -= deg(dx * step); s.phi = THREE.MathUtils.clamp(s.phi + deg(dy * step), 0.02, Math.PI - 0.02);
-  flyTo(controls.target.clone(), new THREE.Vector3().setFromSpherical(s).add(controls.target), 220);
+  flyTo(at.t, new THREE.Vector3().setFromSpherical(s).add(at.t), 220);
 }
 renderer.domElement.addEventListener('wheel', e => {
   e.preventDefault();
   const dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
-  zoomAt(Math.exp((scheme === 'std' ? 1 : -1) * dy * 0.0012), e.clientX, e.clientY); // Solid Edge: wheel forward zooms out; Standard: in
+  // Solid Edge: wheel forward zooms out; Standard: in. A notch is spread over the next few frames, so the zoom glides
+  const z = (scheme === 'std' ? 1 : -1) * dy * 0.0012;
+  if (calm()) { zoomAt(Math.exp(z), e.clientX, e.clientY); return; }
+  if (z * zoomLeft < 0) zoomLeft = 0; // turned the other way: stop at once
+  zoomLeft = THREE.MathUtils.clamp(zoomLeft + z, -1.6, 1.6); zoomXY = [e.clientX, e.clientY]; tween = null; invalidate();
 }, { passive: false });
 let mmbLast = 0, mmbAt = null;
 const zbox = document.getElementById('zoombox');
@@ -1324,7 +1781,8 @@ function dragTool(e0, kind) {
   addEventListener('pointermove', move, true); addEventListener('pointerup', up, true);
 }
 document.addEventListener('keydown', e => {
-  if (e.target.closest && e.target.closest('input, textarea, select')) return;
+  if (e.target.closest && e.target.closest('input:not([type=range]), textarea, select')) return;
+  if (e.target.id === 'relRange' && /^(Arrow|Page|Home|End)/.test(e.key)) return;
   // with the help screen open only ? and Esc act; in a page or list, plain arrows scroll it instead of turning the tree
   if (!$('#help').hidden && e.key !== 'Escape' && e.key !== '?') return;
   if (e.target.closest && e.target.closest('#panel, #legend, #arrlist, #listview, #chart, #help, #timeline') && e.key.startsWith('Arrow') && !e.ctrlKey && !e.altKey) return;
@@ -1354,9 +1812,15 @@ document.addEventListener('keydown', e => {
 
 renderer.domElement.addEventListener('pointermove', e => {
   if (e.pointerType === 'touch') return; // no hover on touch: a drag would leave a tooltip under the finger
+  if (e.buttons) { tip.hidden = true; return; } // turning or panning: no tooltips flashing by
   const id = pick(e);
-  if (id !== hoverId) { hoverId = id; applyHighlight(); renderer.domElement.style.cursor = id ? 'pointer' : 'default'; }
-  if (id) {
+  if (id !== hoverId) { hoverTo(id); renderer.domElement.style.cursor = id ? 'pointer' : 'default'; }
+  if (bubById[id]) {
+    const b = bubById[id], ys = b.members.map(m => P[m].by).filter(Boolean).sort((x, y) => x - y); tip.hidden = false;
+    tip.innerHTML = `<b>${esc(famName(b))}</b><br>${b.n.toLocaleString('en-US')} people${ys.length > 1 ? `, born ${ys[0]} to ${ys[ys.length - 1]}` : ''}<br><small>Click, or zoom in, to open it</small>`;
+    tip.style.left = Math.max(4, Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8)) + 'px';
+    tip.style.top = Math.max(4, Math.min(e.clientY + 12, innerHeight - tip.offsetHeight - 8)) + 'px';
+  } else if (id) {
     const p = P[id]; tip.hidden = false;
     const at = ageText(id);
     tip.innerHTML = `<b>${esc(p.name)}</b><br>${esc(lifeLine(id))}${at ? `<br>${esc(at)}` : ''}<br><small>${esc(relLabel(id))}</small>`;
@@ -1368,7 +1832,7 @@ renderer.domElement.addEventListener('pointermove', e => {
 // leaving the tree (onto a page, a list or out of the window) drops the tooltip and the hover highlight
 renderer.domElement.addEventListener('pointerleave', () => {
   tip.hidden = true;
-  if (hoverId && !document.body.classList.contains('flying')) { hoverId = null; applyHighlight(); renderer.domElement.style.cursor = 'default'; }
+  if (hoverId && !document.body.classList.contains('flying')) { hoverTo(null); renderer.domElement.style.cursor = 'default'; }
 });
 
 /* ---------- UI wiring ---------- */
@@ -1376,22 +1840,102 @@ renderer.domElement.addEventListener('pointerleave', () => {
 function setRel(n, save = true) {
   // only Maxwell's own view saves the setting; seen as someone else it lasts until the view changes (so do the
   // lighter drawing's level and a level from a link: save = false)
-  relLimit = n; if (save && ROOT === HOME_ROOT) { try { localStorage.setItem('treeRel', String(n)); } catch (err) { /* ignore */ } }
-  const v = n >= 99 ? 7 : n; $('#relRange').value = v;
-  applyHighlight();
+  const changed = n !== relLimit;
+  relLimit = n; if (save && ROOT === HOME_ROOT) { try { localStorage.setItem('trialRel', String(n)); } catch (err) { /* ignore */ } }
+  relReadout();
+  if (changed) { openFam = null; must.clear(); reshape(); if (focusId && folded[focusId]) reveal(focusId); if (!focusId) goHome(1100, true); } else applyHighlight();
+  emit('rel', relLimit);
+}
+function relReadout() {
+  const n = relLimit, v = n >= 99 ? 7 : n; $('#relRange').value = v; $('#relRange').setAttribute('aria-valuetext', v === 7 ? 'Everyone' : v === 0 ? 'The direct line only' : `${v} step${v > 1 ? 's' : ''} out from the direct line`);
   const shown = ids.filter(id => !hiddenRel(id)).length;
   // the count stays on the readout ("37 of 2,365 people"), so it is always visible that nobody is gone for good
   const all = ids.length.toLocaleString('en-US');
   $('#relLabel').innerHTML = `<b>${v === 7 ? 'Everyone' : v === 0 ? 'Direct line' : `${v} step${v > 1 ? 's' : ''} out`}</b>${shown === ids.length ? `${all}<span class="pp"> people</span>` : `${shown.toLocaleString('en-US')} of ${all}<span class="pp"> people</span>`}`;
-  emit('rel', relLimit);
+  $('#relLabel').classList.toggle('all', v === 7);
 }
-$('#relRange').oninput = e => { const v = +e.target.value; setRel(v >= 7 ? 99 : v); };
-if (ROOT !== HOME_ROOT) relLimit = autoRelLevel(); // opened as someone else (?root= or remembered): their own level
-// a link to a view may give the Relatives level (?rel=0 to 6, or all); it is used, not saved
-const urlRel = URLQ.get('rel');
-if (urlRel != null && (urlRel === 'all' || /^[0-6]$/.test(urlRel))) setRel(urlRel === 'all' ? 99 : +urlRel, false);
-else setRel(relLimit);
-$('#btnReset').onclick = () => { playYear(false); clearFocus(); arrivalsOn = false; yearOn = false; $('#btnArrivals').classList.remove('on'); $('#btnTimeline').classList.remove('on'); $('#btnMayflower').classList.remove('on'); $('#timeline').hidden = true; $('#arrlist').hidden = true; setOffset(); applyHighlight(); emit('year', false, yearVal); emit('arrivals', false); emit('reset'); if (!mode3) setMode(true); else goHome(); };
+// dragging the slider: the readout follows at once, the tree when the hand rests
+let relT = null;
+$('#relRange').oninput = e => { const v = +e.target.value; clearTimeout(relT); relT = setTimeout(() => setRel(v >= 7 ? 99 : v), 140); };
+relReadout();
+
+/* ---------- families: folding, opening, closing ---------- */
+const spotOf = id => (mode3 ? pos3 : pos2)[id]; // where someone is, or is on the way to
+function snapshot() {
+  const s = { p: {}, s: {}, b: {} };
+  ids.forEach(x => { s.p[x] = nodes[x].position.clone(); s.s[x] = nodes[x].scale.x; });
+  bubbles.forEach(b => { s.b[b.id] = { p: b.node.position.clone(), s: b.node.scale.x }; });
+  return s;
+}
+function startMorph(was, ms) {
+  const to = mode3 ? pos3 : pos2, s1 = {}; ids.forEach(x => { s1[x] = nodeR(x); });
+  morph = { t0: performance.now(), ms: calm() ? 1 : ms, from: was.p, to, s0: was.s, s1,
+    extra: ghostIds.map(gid => ({ m: nodes[gid], from: nodes[gid].position.clone(), to: to[gid] })),
+    bub: bubbles.map(b => { const w = was.b[b.id], q = mode3 ? b.p3 : b.p2; return { m: b.node, from: w ? w.p : q.clone(), to: q, s0: w ? w.s : 0, s1: b.r }; }) };
+  morph.bub.forEach(x => { x.m.position.copy(x.from); x.m.scale.setScalar(x.s0); });
+}
+// work the picture out again for what is to be shown now, and let everyone glide to their new place
+function reshape(ms = 1000) {
+  const was = snapshot(); bubbles.forEach(b => { labels[b.id].drop(); delete labels[b.id]; });
+  if (hoverId && bubById[hoverId]) hoverId = null;
+  computeLayout(); dressBubbles(); buildRings();
+  ids.forEach(x => { if (folded[x] && labels[x].card) setCard(x, false); });
+  startMorph(was, ms); applyHighlight(); famBar(); setOffset(); emit('relayout');
+}
+function openFamily(b) {
+  const head = famHead(ownerOf(b.anchor) || b.anchor);
+  if (focusId || focusSet) clearFocus();
+  must.clear(); openFam = { head, at: direct.has(b.anchor) ? null : b.anchor };
+  reshape(); goHome(1100);
+}
+function closeFamily(quiet) {
+  if (!openFam) return;
+  if (!quiet && focusId) clearFocus();
+  openFam = null; must.clear(); reshape(); if (!quiet) goHome(1100);
+}
+// someone about to be opened comes out of their bubble, with their nearest family and the chain to you
+function reveal(id) {
+  let need = false;
+  if (hiddenRel(id)) { relLimit = 99; if (ROOT === HOME_ROOT) { try { localStorage.setItem('trialRel', '99'); } catch (err) { /* ignore */ } } openFam = null; relReadout(); need = true; emit('rel', relLimit); }
+  const k = kin(id), chain = [id, ...(k ? k.path : [])].filter(x => !direct.has(x));
+  if (!need && !chain.some(x => folded[x])) return;
+  branchMap(); must.clear();
+  [...chain, ...parents(id), ...spouses(id), ...children(id)].forEach(x => { if (!direct.has(x)) must.add(x); });
+  if (!direct.has(id) && from[id]) { // the branch round them, big enough to show where they belong
+    let at = id; while (from[at] && !direct.has(from[at]) && branchN[at] < 25) at = from[at];
+    openFam = { head: famHead(ownerOf(id)), at: direct.has(from[at]) && branchN[at] < 25 ? null : at };
+  }
+  reshape();
+}
+// everyone in the family that is open (records.js shows their records)
+function famPeople() {
+  if (!openFam) return null; const set = new Set();
+  if (openFam.at) branchOf(openFam.at).forEach(x => set.add(x));
+  else { ids.forEach(x => { if (!direct.has(x) && !hiddenRel(x) && famHead(ownerOf(x)) === openFam.head) set.add(x); }); set.add(openFam.head); spouses(openFam.head).forEach(x => { if (direct.has(x)) set.add(x); }); }
+  return { set, label: famName({ anchor: openFam.at || openFam.head }) };
+}
+// which family is open, with the way back
+function famBar() {
+  const b = $('#fambar'); b.hidden = !openFam; if (!openFam) { b.innerHTML = ''; return; }
+  const h = P[openFam.head].name, chain = []; for (let x = openFam.at; x && !direct.has(x); x = from[x]) chain.unshift(x);
+  const steps = chain.filter((x, i) => i === 0 || i === chain.length - 1), people = [...fan].filter(x => openFam.lit.has(x)).length;
+  b.innerHTML = `<button data-fam="out" title="Back to the whole tree (Esc)">‹ Whole tree</button><button data-fam="head"${openFam.at ? '' : ' disabled'}>${esc(shortName(h))}’s family</button>`
+    + steps.map((x, i) => `<i>›</i><button data-fam="${x}"${i === steps.length - 1 ? ' disabled' : ''}>${esc(shortName(P[x].name))}</button>`).join('')
+    + `<span>${openFam.n.toLocaleString('en-US')} people${people < openFam.n ? `<em>, ${people} shown; open a bubble for more</em>` : ''}</span><button data-famrec>Records</button>`;
+}
+$('#fambar').addEventListener('click', e => {
+  const t = e.target.closest('[data-fam]'); if (!t) return; const w = t.dataset.fam;
+  if (w === 'out') { closeFamily(); return; }
+  if (focusId || focusSet) clearFocus();
+  must.clear(); openFam = { head: openFam.head, at: w === 'head' ? null : w }; reshape(); goHome(1100);
+});
+// zooming into a bubble opens it; zooming well out of an open family closes it
+let famT = 0;
+function zoomFamilies(now) {
+  if (now - famT < 160 || morph || tween || relayoutBusy) return; famT = now;
+  if (zoomLeft < 0) { const id = pick({ clientX: zoomXY[0], clientY: zoomXY[1] }), b = bubById[id]; if (b && b.rpx > Math.min(innerWidth, innerHeight) * 0.08) openFamily(b); }
+  else if (openFam && openFam.dist && !focusId && camera.position.distanceTo(controls.target) > openFam.dist * 2.4) closeFamily();
+}$('#btnReset').onclick = () => { playYear(false); clearFocus(); sIn.value = ''; sOut.hidden = true; if (relLimit < 99) setRel(99); showLeft(null); if (openFam) closeFamily(true); arrivalsOn = false; yearOn = false; $('#btnArrivals').classList.remove('on'); $('#btnTimeline').classList.remove('on'); $('#btnMayflower').classList.remove('on'); $('#timeline').hidden = true; $('#arrlist').hidden = true; setOffset(); applyHighlight(); emit('year', false, yearVal); emit('arrivals', false); emit('reset'); if (!mode3) setMode(true); else goHome(); };
 // "This is me": rebuild the whole tree around another person and morph into the new shape. A spinner shows while
 // the new layout is worked out; then every person glides from where they were to where they now belong, the
 // spheres grow or shrink as people join or leave the direct line, and the camera refits. Colours never change.
@@ -1422,30 +1966,28 @@ function toast(html, ms = 5000) {
   toast.a = setTimeout(() => t.classList.add('out'), ms); toast.b = setTimeout(() => { t.hidden = true; }, ms + 800);
 }
 function relayout(msg, newRoot) {
-  relayoutBusy = true;
+  relayoutBusy = true; $('#toast').hidden = true; // a message about the last view no longer holds
   spinner(true, msg);
   // let the spinner paint before the layout work (a few hundred milliseconds) blocks the page
   setTimeout(() => {
     const t0 = performance.now();
     clearFocus(); hist = []; hpos = -1;
-    const fromPos = {}, fromScale = {};
-    ids.forEach(x => { fromPos[x] = nodes[x].position.clone(); fromScale[x] = nodes[x].scale.x; });
-    computeRelations(); computeLayout();
-    buildRings(); styleNodes(); buildGhosts(null); buildEdges(); updateEdges(cur);
-    ids.forEach(x => setCard(x, false));
+    const was = snapshot(); bubbles.forEach(b => { labels[b.id].drop(); delete labels[b.id]; });
+    openFam = null; must.clear(); if (hoverId && bubById[hoverId]) hoverId = null;
+    computeRelations();
     // a new centre person: their own Relatives level (see autoRelLevel); back to Maxwell: his previous setting
     if (newRoot) relLimit = ROOT === HOME_ROOT ? userRel : autoRelLevel();
-    updateBanner(); setRel(relLimit);
-    const toScale = {}; ids.forEach(x => { toScale[x] = nodeR(x); });
-    const extra = ghostIds.map(gid => ({ m: nodes[gid], from: nodes[gid].position.clone(), to: (mode3 ? pos3 : pos2)[gid] }));
-    const wait = Math.max(0, 450 - (performance.now() - t0)); // keep the spinner up long enough to read
+    computeLayout(); dressBubbles();
+    buildRings(); styleNodes(); buildGhosts(null); buildEdges(); updateEdges(cur);
+    ids.forEach(x => { if (labels[x].card) setCard(x, false); });
+    updateBanner(); famBar(); setRel(relLimit);    const wait = Math.max(0, 450 - (performance.now() - t0)); // keep the spinner up long enough to read
     setTimeout(() => {
       spinner(false); relayoutBusy = false;
-      morph = { t0: performance.now(), ms: calm() ? 1 : 1800, from: fromPos, to: mode3 ? pos3 : pos2, s0: fromScale, s1: toScale, extra };
+      startMorph(was, 1800);
       emit('relayout');
       // reopen the centre person's page ("This is you"), so the view frames the tree beside it
       if (newRoot) focusPerson(ROOT, false);
-      if (mode3) goHome(1800); else fitPoints(ids.map(i => pos2[i]), new THREE.Vector3(0, 0, 1), 1800);
+      goHome(1800);
       if (newRoot && ROOT !== HOME_ROOT && relLimit < 99) {
         const shown = ids.filter(id => !hiddenRel(id)).length;
         toast(`Showing ${esc(P[ROOT].name)}’s close family: relatives up to ${relWords(relLimit)} (${shown} of ${ids.length} people). Drag <b>Relatives</b> up to see everyone.`, 7000);
@@ -1453,10 +1995,17 @@ function relayout(msg, newRoot) {
     }, wait);
   }, 60);
 }
+// "This is me": the tree from that person's place; someone with no parents here has no tree of their own to show, so it stays as it is
+function centreOn(id) {
+  if (id !== HOME_ROOT && !parents(id).length && (spouses(id).length || children(id).length)) {
+    focusPerson(id); toast(`${esc(P[id].name)}’s own parents are not in the tree yet, so it stays drawn round ${esc(shortName(P[ROOT].name).split(' ')[0])}. Tell Max their names and it can grow that way.`, 9000); return false;
+  }
+  setRoot(id); return true;
+}
 function setRoot(id) {
   if (!P[id] || id === ROOT || relayoutBusy) return;
   const home = id === HOME_ROOT;
-  try { if (home) localStorage.removeItem('treeRoot'); else localStorage.setItem('treeRoot', id); } catch (err) { /* ignore */ }
+  try { if (home) localStorage.removeItem('trialRoot'); else localStorage.setItem('trialRoot', id); } catch (err) { /* ignore */ }
   const u = new URL(location.href); if (home) u.searchParams.delete('root'); else u.searchParams.set('root', id);
   history.replaceState(null, '', u.toString());
   if (ROOT === HOME_ROOT) userRel = relLimit; // leaving Maxwell's own view: remember his Relatives setting
@@ -1466,12 +2015,16 @@ function setRoot(id) {
 // Shared ancestors: Once / Per line
 function setRepeat(on) {
   if (relayoutBusy) return;
-  REPEAT = on; try { localStorage.setItem('treeRepeat', on ? '1' : '0'); } catch (err) { /* ignore */ }
-  $('#btnRepeat').textContent = on ? 'Per line' : 'Once'; $('#btnRepeat').classList.toggle('on', on);
+  REPEAT = on; try { localStorage.setItem('trialRepeat', on ? '1' : '0'); } catch (err) { /* ignore */ }
+  repeatButtons();
   relayout(on ? 'Drawing shared ancestors once per line' : 'Drawing each shared ancestor once');
 }
-$('#btnRepeat').textContent = REPEAT ? 'Per line' : 'Once'; $('#btnRepeat').classList.toggle('on', REPEAT);
-$('#btnRepeat').onclick = () => setRepeat(!REPEAT);
+function repeatButtons() {
+  $('#btnRepeat').textContent = REPEAT ? 'Per line' : 'Once'; $('#btnRepeat').classList.toggle('on', REPEAT);
+  $('#btnShared').textContent = 'Shared ancestors: ' + (REPEAT ? 'per line' : 'once'); // the same switch, in the phone's Menu
+}
+repeatButtons();
+$('#btnRepeat').onclick = $('#btnShared').onclick = () => setRepeat(!REPEAT);
 // the Legend's "Shared ancestors": how many people are ancestors of the centre person more than once, and who
 function updateSharedLegend() {
   const list = [...MULTI.keys()].sort((a, b) => MULTI.get(b) - MULTI.get(a) || estYear(a) - estYear(b));
@@ -1489,8 +2042,14 @@ function updateBanner() {
   document.querySelectorAll('#legend [data-line]').forEach(s => { s.textContent = HOME_LINE_NAME[s.dataset.line]; });
   const b = $('#viewas');
   document.title = ROOT === HOME_ROOT ? 'Moore Family Tree' : `${P[ROOT].name} · Moore Family Tree`;
-  if (ROOT === HOME_ROOT) { b.hidden = true; return; }
-  b.innerHTML = `Viewing as <b>${esc(P[ROOT].name)}</b> <button class="back" title="Rearrange the tree around ${esc(P[HOME_ROOT].name)} again">Back to ${esc(shortName(P[HOME_ROOT].name).split(' ')[0])}</button>`
+  if (ROOT === HOME_ROOT) {
+    let me = null; try { me = localStorage.getItem('treeMe'); } catch (err) { /* private window */ }
+    b.hidden = me === HOME_ROOT; b.classList.add('home');
+    b.innerHTML = `<button class="who" title="The tree is drawn round ${esc(P[HOME_ROOT].name)}. Choose someone else to see it from their place">“You” is <b>${esc(shortName(P[HOME_ROOT].name).split(' ')[0])}</b> <u>Not you?</u></button>`;
+    b.querySelector('.who').onclick = () => emit('who'); return;
+  }
+  b.classList.remove('home');
+  b.innerHTML = `<span>Seen as</span> <b>${esc(P[ROOT].name)}</b> <button class="back" title="Rearrange the tree around ${esc(P[HOME_ROOT].name)} again">Back to ${esc(shortName(P[HOME_ROOT].name).split(' ')[0])}</button>`
     + `<button class="copylink" data-copylink title="Copy a link that opens the tree as ${esc(P[ROOT].name)} sees it, as it is now (selected person, Relatives, Shared, year)">Copy link</button>`;
   b.hidden = false; b.querySelector('button.back').onclick = () => setRoot(HOME_ROOT);
 }
@@ -1518,23 +2077,28 @@ let treeAsOf = '';
   const fmt = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   const m = String(D.built || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (m) { treeAsOf = fmt(new Date(+m[1], +m[2] - 1, +m[3])); return; }
-  try { fetch('data.js', { method: 'HEAD' }).then(r => { const lm = r.headers.get('Last-Modified'); if (lm) treeAsOf = fmt(new Date(lm)); }).catch(() => {}); } catch (err) { /* opened from a file: no date */ }
+  try { fetch('tree.bin', { method: 'HEAD' }).then(r => { const lm = r.headers.get('Last-Modified'); if (lm) treeAsOf = fmt(new Date(lm)); }).catch(() => {}); } catch (err) { /* opened from a file: no date */ }
 })();
 // help: controls for the chosen mouse scheme, the switch between schemes, and how to read the tree
 function helpHTML() {
+  if (narrow()) return `<button class="x" aria-label="Close">×</button><h2 tabindex="-1">Getting around</h2>
+    <table><tr><td>Tap a name</td><td>Read about them</td></tr><tr><td>One finger</td><td>Turns the tree</td></tr><tr><td>Pinch</td><td>Closer, or further away</td></tr><tr><td>Two fingers</td><td>Move the tree about</td></tr>
+    <tr><td>Whole tree</td><td>Shows everything again, if you are lost. So does a tap on the title</td></tr><tr><td>Relatives</td><td>Slide it to see only the direct line, or more and more cousins</td></tr><tr><td>Back</td><td>Your phone’s Back button undoes the last step</td></tr>
+    <tr><td>☰</td><td>Stories, records, places and everything else</td></tr></table>
+    <h3>Reading the tree</h3><p>Each ring is a generation. ${ROOT === HOME_ROOT ? esc(shortName(P[HOME_ROOT].name).split(' ')[0]) + ' is' : 'You are'} at the bottom, with parents, grandparents and so on above. A bright, thick line means good evidence; a thin or broken one means less.</p>${treeAsOf ? `<p class="asof">Tree as of ${esc(treeAsOf)}.</p>` : ''}`;
   const se = scheme === 'se';
   const rows = schemeRows(se);
-  const common = [['Click a person', 'Open their page'], ['Double-click empty space, or Esc', 'Clear the selection'], ['/', 'Search for a person'],
+  const common = [['Click a person or their name', 'Open their page'], ['Double-click empty space, or Esc', 'Clear the selection (Esc again closes the list, then the timeline)'], ['/', 'Search for a person; a year helps with common names, as in: henry moore 1716'],
     ['Y', 'Go to you'], ['F or Home', 'Fit the view'], ['T', 'Top view: the rings seen from above (a ring chart)'],
     ['D, or the Flat button', 'Open the cone out flat, one generation per row (pan and zoom only); again for 3D'],
     ['Relatives slider (right edge)', 'From the direct line only, through 1, 2, 3… steps out, to everyone'],
-    ['Alt + ← / →', 'Back and forward through the people you opened'],
+    ['Alt + ← / →, or the browser’s Back', 'Back and forward through the people you opened'],
     ['✈ Fly … to you (on a person’s page)', 'The camera travels generation by generation from them to you; ‹ › or ← → step, Space pauses, Esc stops'],
-    ['C', 'Family chart of the selected person: grandparents to grandchildren'], ['M', 'Map of where the family lived'],
-    ['L', 'Timeline with lifespan bars; drag its year scale, or focus it and use the arrow keys'], ['O', 'The tree as a plain list (keyboard and screen reader friendly)'],
+    ['C', 'Family chart of the selected person: grandparents to grandchildren'], 
+    ['L', 'Timeline with lifespan bars; drag its year scale, or focus it and use the arrow keys'], ['R', 'Records: every picture by date; in a record, arrows for the next one, + and - to zoom, R to turn it, I for the notes, T for its wording typed out'], ['S', 'The illustrated story of the person you have open; with nobody open, all the stories'], ['W or M', 'Places: every town, and where the family was in any year'], ['O', 'The tree as a plain list (keyboard and screen reader friendly)'],
     ['P', 'Save a high-resolution picture of the view'], ['?', 'Show or hide this help'],
     ['On a phone or tablet', 'One finger rotates; pinch to zoom; two fingers drag to pan']];
-  return `<button class="x" aria-label="Close">×</button><h2>Getting around</h2>${treeAsOf ? `<p class="asof">Tree as of ${esc(treeAsOf)}: what the family files held when this copy was made.</p>` : ''}
+  return `<button class="x" aria-label="Close">×</button><h2 tabindex="-1">Getting around</h2>${treeAsOf ? `<p class="asof">Tree as of ${esc(treeAsOf)}: what the family files held when this copy was made.</p>` : ''}
     ${axesHTML('h')}
     <div class="scheme">Mouse controls:
       <label><input type="radio" name="sch" value="se" ${se ? 'checked' : ''}> Solid Edge</label>
@@ -1554,18 +2118,16 @@ function toggleHelp(force) {
     const pp = h.querySelector('#planPref'); if (pp) pp.onchange = () => { if (window.__tree.planPref) window.__tree.planPref.set(pp.checked); };
   }
   h.hidden = !show; $('#btnHelp').classList.toggle('on', show);
-  try { localStorage.setItem('treeHelpSeen', '1'); } catch (err) { /* ignore */ }
+  // a real dialog: nothing behind it can be reached, and the keyboard goes back where it was
+  [...document.body.children].forEach(e => { if (e !== h && e.id !== 'toast' && e.tagName !== 'SCRIPT') e.inert = show; });
+  if (show) { if (!toggleHelp.from) toggleHelp.from = document.activeElement; h.querySelector('h2').focus({ preventScroll: true }); }
+  else { const b = toggleHelp.from; toggleHelp.from = null; if (b && b.isConnected) b.focus({ preventScroll: true }); }  try { localStorage.setItem('treeHelpSeen', '1'); } catch (err) { /* ignore */ }
 }
 $('#btnHelp').onclick = () => toggleHelp();
 $('#help').onclick = e => { if (e.target.id === 'help') toggleHelp(false); };
-(function firstVisitTip() {
-  let seen = false; try { seen = !!localStorage.getItem('treeHelpSeen'); } catch (err) { /* ignore */ }
-  if (seen) return;
-  const t = $('#toast'); t.innerHTML = 'Press <b>?</b> for controls (Solid Edge or standard mouse) · <b>/</b> to search'; t.hidden = false;
-  setTimeout(() => t.classList.add('out'), 7000); setTimeout(() => { t.hidden = true; }, 7800);
-})();
 // the legend, the arrivals list and the list view share the left dock; the tree recentres in the space left over
 function showLeft(which) {
+  if (which && !focusId && !$('#panel').hidden) clearFocus(); // the Mayflower or Noteworthy list on the right makes way
   const lg = which === 'legend', ar = which === 'arrivals', ls = which === 'list';
   const wasList = !$('#listview').hidden;
   $('#legend').hidden = !lg; $('#btnLegend').classList.toggle('on', lg); $('#btnLegend').setAttribute('aria-pressed', lg);
@@ -1592,6 +2154,7 @@ function lineDown(from) {
 // Noteworthy: everyone with a star, lit in the tree and listed with the reason (your direct ancestors first)
 $('#btnNotable').onclick = () => {
   if ($('#btnNotable').classList.contains('on')) { clearFocus(); return; }
+  showLeft(null);
   endSpot();
   const list = Object.keys(NOTABLE);
   if (list.some(hiddenRel)) setRel(99);
@@ -1611,6 +2174,7 @@ $('#btnNotable').onclick = () => {
 };
 $('#btnMayflower').onclick = () => {
   if ($('#btnMayflower').classList.contains('on')) { clearFocus(); return; }
+  showLeft(null); $('#btnNotable').classList.remove('on');
   endSpot();
   const chains = [...MF].map(lineDown).filter(c => c[c.length - 1] === ROOT).sort((a, b) => b.length - a.length);
   // both parents of every generation, so each line down leaves from a lit couple
@@ -1618,14 +2182,14 @@ $('#btnMayflower').onclick = () => {
   const yrs = id => { const y = yearsText(id); return y ? ` <small>${y}</small>` : ''; };
   let h = `<div class="era">1620 · Plymouth Colony</div><h1>The Mayflower line</h1>`;
   h += chains.length
-    ? `<p class="short">${chains.length} passenger${chains.length > 1 ? 's' : ''} on the Mayflower ${chains.length > 1 ? 'are' : 'is an'} ancestor${chains.length > 1 ? 's' : ''} of ${ROOT === HOME_ROOT ? 'yours' : esc(P[ROOT].name)} in this tree. Each list below runs from the passenger down, a generation per line; the badge is the evidence grade for that person's link to their parents.</p>`
+    ? `<p class="short">${chains.length} passenger${chains.length > 1 ? 's' : ''} on the Mayflower ${chains.length > 1 ? 'are' : 'is an'} ancestor${chains.length > 1 ? 's' : ''} of ${ROOT === HOME_ROOT ? 'yours' : esc(P[ROOT].name)} in this tree. Each list below runs from the passenger down, a generation per line. The small word says how good the evidence is for that person's link to the parent above.</p>`
     : `<p class="short">None of the ${MF.size} Mayflower passengers in this tree is an ancestor of ${esc(P[ROOT].name)}.</p>`;
   chains.forEach(c => {
-    h += `<h2>${esc(P[c[0]].name)}</h2><ol class="chain">`;
-    c.forEach((id, i) => { const g = noteGrade(id, i ? c[i - 1] : null); h += `<li>${linkTo(id)}${yrs(id)}${g ? `<span class="grade">${g}</span>` : ''}</li>`; });
-    h += `</ol>`;
+    h += `<h2>${esc(P[c[0]].name)}</h2><ol class="chain">`; let soft = 0;
+    c.forEach((id, i) => { const g = i ? noteGrade(id, c[i - 1]) : null; if (g && (GRADE_RANK[g] ?? 3) < 5) soft++; h += `<li>${linkTo(id)}${yrs(id)}${g ? `<span class="grade">${esc(GRADE_WORD[g] || g.toLowerCase())}</span>` : ''}</li>`; });
+    h += `</ol>` + (soft ? `<p class="note">${soft === 1 ? 'One link in this line is' : soft + ' links in this line are'} probable at best, not proven.</p>` : '');
   });
-  h += `<p class="note">The proof plan for the Henry Samson line, with what is held and what is still wanted, is in research/mayflower-proof-packet.md. The Mayflower Society has confirmed the Samson line.</p>`;
+  h += `<p class="note">The Mayflower Society has confirmed the Samson line.</p>`;
   const panel = $('#panel'); panel.className = 'e1'; panel.hidden = false; panel.scrollTop = 0;
   $('#panelBody').innerHTML = h;
   $('#panelBody').querySelectorAll('button.link').forEach(b => b.onclick = () => focusPerson(b.dataset.id));
@@ -1635,13 +2199,14 @@ $('#btnMayflower').onclick = () => {
 };
 // arrivals list: one row per immigrant, oldest first
 (function buildArrivals() {
-  const yr = a => +((a.port && a.port.y1) || (a.settle && a.settle.y1) || a.origin.y1 || 9999);
-  const rows = Object.keys(arrival).map(id => ({ id, a: arrival[id], y: yr(arrival[id]) })).sort((x, y) => x.y - y.y);
-  $('#arrlist').innerHTML = `<h3>Arrivals in America</h3><p class="hint">${rows.length} people with a known place of origin. Click one to focus.</p>` +
-    rows.map(r => `<div class="arow" data-id="${r.id}"><b>${r.y < 9999 ? r.y : '?'}</b> ${esc(P[r.id].name)}<br><small>${esc(placeShort(r.a.origin.name))}${r.a.port ? ' → ' + esc(placeShort(r.a.port.name)) : ''}${r.a.settle ? ' → ' + esc(placeShort(r.a.settle.name)) : ''}</small></div>`).join('');
+  const all = Object.keys(arrival).map(id => ({ id, a: arrival[id], y: arrival[id].y || 9999, o: +arrival[id].origin.y1 || 9999 }));
+  const came = all.filter(r => r.a.us).sort((x, y) => x.y - y.y || (P[x.id].by || P[x.id].dy || 9999) - (P[y.id].by || P[y.id].dy || 9999)), from = all.filter(r => !r.a.us && !r.a.here).sort((x, y) => String(P[x.id].name).localeCompare(String(P[y.id].name)));
+  const spot = pl => String(pl.name).replace(/ - .*$/, '').replace(/\([^)]*\)/g, '').split(',')[0].replace(/\s+/g, ' ').trim();
+  const row = r => `<button type="button" class="arow" data-id="${r.id}">${r.a.us && r.y < 9999 ? `<b>${r.a.by}${r.y}</b> ` : ''}${esc(P[r.id].name)} <small class="ys">${esc(window.TreeFormat.years(P[r.id]))}</small><br><small>${esc(spot(r.a.origin))}${r.a.us ? ' → ' + esc(spot(r.a.us)) : ''}</small></button>`;
+  $('#arrlist').innerHTML = `<button type="button" class="shut" data-shut="left" aria-label="Close the arrivals">×</button><h3>Arrivals in America</h3><p class="hint">${came.length} people whose landing or first home in America is known. Choose one to read about them.</p>${came.map(row).join('')}`
+    + (from.length ? `<details class="afrom"><summary>${from.length} more whose old home is known</summary><p class="hint">Some of them stayed there, and their children made the crossing; for others the crossing itself has not been found.</p>${from.map(row).join('')}</details>` : '');
   $('#arrlist').addEventListener('click', e => { const r = e.target.closest('.arow'); if (r) focusPerson(r.dataset.id); });
 })();
-$('#btnTimeline').onclick = () => { yearOn = !yearOn; $('#btnTimeline').classList.toggle('on', yearOn); $('#timeline').hidden = !yearOn; setYear(yearVal); };
 // The year control is the lifelines' scale itself (one control for the tree, the map and the lifelines): it runs
 // from 1580 to this year, the lifespan bars above it are drawn on the same scale, and the thumb shows the year.
 // Drag or click along it; when it has the focus, arrows move a year, Page Up / Page Down ten, Home / End the ends.
@@ -1670,7 +2235,7 @@ const yAxis = $('#yearaxis'), yPct = y => (y - YEAR_MIN) / (YEAR_MAX - YEAR_MIN)
     e.preventDefault(); e.stopPropagation(); setYear(Math.min(YEAR_MAX, Math.max(YEAR_MIN, y)));
   });
 })();
-$('#btnTimeline').onclick = () => { yearOn = !yearOn; if (!yearOn) playYear(false); $('#btnTimeline').classList.toggle('on', yearOn); $('#btnTimeline').setAttribute('aria-pressed', yearOn); $('#timeline').hidden = !yearOn; setYear(yearVal); };
+$('#btnTimeline').onclick = () => { yearOn = !yearOn; if (!yearOn) playYear(false); $('#btnTimeline').classList.toggle('on', yearOn); $('#btnTimeline').setAttribute('aria-pressed', yearOn); $('#timeline').hidden = !yearOn; setYear(yearVal); setOffset(); };
 // Play: the years run forward about ten a second, so the tree fills in toward you (and marriages flash in the
 // lifelines); it stops at this year, or when the scale is moved, the timeline closed or Reset pressed. With "reduce
 // motion" set in the operating system it stays still (the button says why).
@@ -1701,34 +2266,65 @@ function setYear(y) {
 $('#lightbox').onclick = () => { $('#lightbox').hidden = true; };
 document.addEventListener('keydown', e => { if (e.key === 'Escape') {
   if (document.body.classList.contains('menuopen')) { setMenu(false); $('#btnMenu').focus(); return; } // Esc closes the phone menu first
-  if (e.target === sIn) { sOut.hidden = true; sIn.blur(); return; } // Esc in the search box closes the results only, never the open page
-  if (!$('#help').hidden) toggleHelp(false); else if (!$('#lightbox').hidden) $('#lightbox').hidden = true; else if (!zbox.hidden) zbox.hidden = true; else clearFocus(); } });
+  if (e.target === sIn || !sOut.hidden) { shutHits(); if (e.target === sIn) sIn.blur(); return; } // Esc in the search box closes the results only, never the open page
+  if (!$('#help').hidden) toggleHelp(false); else if (!$('#lightbox').hidden) $('#lightbox').hidden = true; else if (!zbox.hidden) zbox.hidden = true;
+  else if (focusId || focusSet || !$('#panel').hidden) clearFocus(); else if (openFam) closeFamily(); // then, one press each: the list on the left, the timeline
+  else if (!$('#legend').hidden || !$('#arrlist').hidden || !$('#listview').hidden) showLeft(null);
+  else if (yearOn) $('#btnTimeline').click(); } });
+document.addEventListener('click', e => { const b = e.target.closest('[data-shut]'); if (!b) return; if (b.dataset.shut === 'timeline') $('#btnTimeline').click(); else showLeft(null); });
 
 // search
 const sIn = $('#search'), sOut = $('#results'); let sSel = 0, sList = [];
-const index = ids.map(id => ({ id, text: arr(P[id].names).join(' ').toLowerCase() }));
+const plain = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’‘]/g, "'").toLowerCase(); // Müller is found as "muller"
+// Found by any name they carried, a husband's surname, a year of birth or death, or a short form of a first name; a
+// whole word counts for more than the start of one, and a letter out of place is forgiven when nothing else matches.
+const SHORT = {}; ('bob robert|rob robert|bobby robert|bill william|billy william|will william|willie william|liam william|jim james|jimmy james|jamie james|jack john|johnny john|jon jonathan|joe joseph|joey joseph|tom thomas|tommy thomas|dick richard|rick richard|rich richard|mike michael|dave david|dan daniel|danny daniel|sam samuel|ben benjamin|ed edward|eddie edward|ted edward|ted theodore|fred frederick|frank francis|frank franklin|charlie charles|chuck charles|chris christopher|steve steven|steve stephen|matt matthew|max maxwell|nick nicholas|tony anthony|andy andrew|alex alexander|larry lawrence|ken kenneth|ron ronald|don donald|greg gregory|jeff jeffrey|jeff jeffry|pat patricia|pat patrick|patty patricia|liz elizabeth|beth elizabeth|betty elizabeth|betsy elizabeth|eliza elizabeth|lizzie elizabeth|peggy margaret|maggie margaret|meg margaret|molly mary|polly mary|mae mary|sally sarah|sadie sarah|kate katherine|kathy katherine|katie katherine|cathy catherine|kate catherine|katie catherine|sue susan|susie susan|nan nancy|annie ann|annie anna|nell ellen|nellie ellen|nellie helen|jenny jane|jennie jane|hattie harriet|fanny frances|abby abigail|becky rebecca|robin roberta|bobbie roberta|debbie deborah|barb barbara|judy judith|cindy cynthia|connie constance|gerry gerald|jerry gerald|hal henry|harry henry|hank henry|nate nathan|zeke ezekiel|tina christina').split('|').forEach(x => { const [a, b] = x.split(' '); (SHORT[a] = SHORT[a] || []).push(b); });
+const index = ids.map(id => {
+  const own = plain([...arr(P[id].names), P[id].by || '', P[id].dy || ''].join(' ')), wed = sexOf(id) === 'M' ? [] : [...new Set(spouses(id).filter(s => sexOf(s) !== 'F').map(surnameOf).filter(Boolean))];
+  return { id, words: own.split(/[^a-z0-9']+/).filter(Boolean), text: own, wed, wedp: wed.map(plain) };
+});
+const near1 = (a, b) => { // one letter wrong, missing, added or two swapped
+  if (Math.abs(a.length - b.length) > 1 || a[0] !== b[0]) return false; let i = 0; while (i < a.length && a[i] === b[i]) i++; let x = a.length - 1, y = b.length - 1; while (x >= i && y >= i && a[x] === b[y]) { x--; y--; }
+  return x - i < 1 && y - i < 1 || (x - i === 1 && y - i === 1 && a[i] === b[y] && a[x] === b[i]);
+};
+const near2 = (a, b) => { // in a long name, two letters may be out (Hasbrook for Hasbrouck)
+  if (b.length < 7 || Math.abs(a.length - b.length) > 2 || a.slice(0, 3) !== b.slice(0, 3)) return false; let row = [...Array(b.length + 1).keys()]; for (let i = 1; i <= a.length; i++) { const r = [i]; for (let j = 1; j <= b.length; j++) r[j] = Math.min(row[j] + 1, r[j - 1] + 1, row[j - 1] + (a[i - 1] !== b[j - 1])); row = r; } return row[b.length] <= 2;
+};
+function score(x, t, loosely) { // 0 is best; null is no match
+  if (x.words.includes(t)) return 0; if (x.wedp.includes(t)) return 0.5; if ((SHORT[t] || []).some(n => x.words.includes(n))) return 1;
+  if (x.words.some(w => w.startsWith(t))) return 1.5; if (t.length > 2 && x.wedp.some(w => w.startsWith(t))) return 2; if (t.length > 2 && x.text.includes(t)) return 3;
+  return loosely && t.length > 3 && (x.words.some(w => near1(w, t)) || x.wedp.some(w => near1(w, t))) ? 4 : loosely && x.words.some(w => near2(w, t)) ? 5 : null;
+}
+sIn.setAttribute('role', 'combobox'); sIn.setAttribute('aria-label', 'Find a person'); sIn.setAttribute('aria-controls', 'results'); sIn.setAttribute('aria-expanded', 'false'); sIn.setAttribute('aria-autocomplete', 'list'); sOut.setAttribute('role', 'listbox'); sOut.setAttribute('aria-label', 'People found');
+let findMe = null; // set while the welcome asks "which one are you?": what to do with the choice
+function shutHits() { sOut.hidden = true; sIn.setAttribute('aria-expanded', 'false'); sIn.removeAttribute('aria-activedescendant'); }
+function choose(id) { shutHits(); sIn.value = ''; sIn.blur(); if (findMe) { const f = findMe; findMe = null; f(id); return; } focusPerson(id); const h = $('#panel h1'); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } }
+function markHit() { [...sOut.children].forEach((li, i) => { const on = i === sSel && !!li.dataset.id; li.classList.toggle('sel', on); if (li.dataset.id) li.setAttribute('aria-selected', on); if (on) sIn.setAttribute('aria-activedescendant', li.id); }); }
 sIn.addEventListener('input', () => {
-  const q = sIn.value.trim().toLowerCase();
-  if (!q) { sOut.hidden = true; sList = []; return; } // an empty box: Enter must not reopen the last first hit
-  const terms = q.split(/\s+/);
-  // rank all matches before cutting the list to 30: direct line first, then names that start with what was typed, then
-  // the nearest relatives (steps from the direct line), then by name
-  const rank = id => (direct.has(id) ? 0 : 2) + (String(P[id].name || '').toLowerCase().startsWith(q) ? 0 : 1);
-  const hits = index.filter(x => terms.every(t => x.text.includes(t))).map(x => x.id)
-    .sort((a, b) => rank(a) - rank(b) || (hop[a] == null ? 99 : hop[a]) - (hop[b] == null ? 99 : hop[b]) || String(P[a].name).localeCompare(String(P[b].name)));
-  sList = hits.slice(0, 30);
-  sSel = 0;
-  sOut.innerHTML = sList.map((id, i) => `<li data-id="${id}" class="${i === 0 ? 'sel' : ''}">${esc(P[id].name)}<small>${esc(lifeLine(id))}</small><small class="rel">${esc(relLabel(id))}</small></li>`).join('')
-    + (hits.length > sList.length ? `<li class="more">${sList.length} of ${hits.length}: keep typing to narrow it down</li>` : '') || '<li>No match</li>';
-  sOut.hidden = false;
+  const q = plain(sIn.value.trim());
+  if (!q) { shutHits(); sList = []; return; } // an empty box: Enter must not reopen the last first hit
+  const terms = q.split(/[^a-z0-9']+/).filter(t => t && !/^(mrs?|miss|ms)$/.test(t)); if (!terms.length) { shutHits(); sList = []; return; }
+  // the best match first, then the direct line, then the nearest relatives (steps from the direct line), then by name
+  const seek = loosely => { const o = []; index.forEach(x => { let n = 0; for (const t of terms) { const s = score(x, t, loosely); if (s == null) return; n += s; } o.push({ id: x.id, x, n: n + (direct.has(x.id) ? 0 : findMe ? 0 : 1.5) + (findMe && !alive[x.id] ? 6 : 0) }); }); return o; };
+  let hits = seek(false), guess = false; if (hits.length < 4 && terms.some(t => t.length > 3)) { const had = new Set(hits.map(h => h.id)); guess = !hits.length; hits = hits.concat(seek(true).filter(h => !had.has(h.id)).map(h => ({ ...h, n: h.n + 10 }))); guess = guess && hits.length > 0; }
+  hits.sort((a, b) => a.n - b.n || (hop[a.id] == null ? 99 : hop[a.id]) - (hop[b.id] == null ? 99 : hop[b.id]) || Math.abs(gen[a.id]) - Math.abs(gen[b.id]) || String(P[a.id].name).localeCompare(String(P[b.id].name)));
+  sList = hits.slice(0, 30).map(h => h.id); sSel = 0;
+  const as = h => { const m = terms.map(t => h.x.words.includes(t) ? null : h.x.wed.find((w, i) => h.x.wedp[i].startsWith(t))).find(Boolean); return m ? ` <em>(Mrs. ${esc(m)})</em>` : ''; };
+  sOut.innerHTML = (guess ? '<li class="more" role="presentation">Nothing spelt quite like that. Did you mean:</li>' : '')
+    + hits.slice(0, 30).map(h => `<li id="hit-${h.id}" role="option" data-id="${h.id}">${esc(P[h.id].name)}${as(h)}<small>${esc(lifeLine(h.id))}</small><small class="rel">${esc(relLabel(h.id))}</small></li>`).join('')
+    + (hits.length > sList.length ? `<li class="more" role="presentation">${sList.length} of ${hits.length}: keep typing to narrow it down</li>` : '')
+    + (hits.length ? '' : `<li class="more" role="presentation">Nobody of that name${findMe ? '. Try a parent or a grandparent' : `. Look for “${esc(sIn.value.trim())}” in <button type="button" data-in="towns">Places</button> <button type="button" data-in="records">Records</button> <button type="button" data-in="stories">Stories</button>`}</li>`);
+  if (guess) sSel = 1; markHit(); sOut.scrollTop = 0; sOut.hidden = false; sIn.setAttribute('aria-expanded', 'true');
 });
+sIn.addEventListener('focus', () => { if (sIn.value.trim()) { sIn.select(); sIn.dispatchEvent(new Event('input')); } });
 sIn.addEventListener('keydown', e => {
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { sSel = Math.max(0, Math.min(sList.length - 1, sSel + (e.key === 'ArrowDown' ? 1 : -1))); [...sOut.children].forEach((li, i) => li.classList.toggle('sel', i === sSel)); const li = sOut.children[sSel]; if (li) li.scrollIntoView({ block: 'nearest' }); e.preventDefault(); }
-  if (e.key === 'Enter' && sList[sSel]) { focusPerson(sList[sSel]); sOut.hidden = true; sIn.blur(); }
+  const li = [...sOut.children];
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const d = e.key === 'ArrowDown' ? 1 : -1; let n = sSel + d; while (li[n] && !li[n].dataset.id) n += d; if (li[n]) { sSel = n; markHit(); li[n].scrollIntoView({ block: 'nearest' }); } }
+  if (e.key === 'Enter' && !sOut.hidden && li[sSel] && li[sSel].dataset.id) { e.preventDefault(); choose(li[sSel].dataset.id); }
 });
-sOut.addEventListener('click', e => { const li = e.target.closest('li[data-id]'); if (li) { focusPerson(li.dataset.id); sOut.hidden = true; } });
-document.addEventListener('click', e => { if (!e.target.closest('.search')) sOut.hidden = true; });
-
+sOut.addEventListener('click', e => { const li = e.target.closest('li[data-id]'), b = e.target.closest('[data-in]'); if (li) choose(li.dataset.id); else if (b) { const q = sIn.value.trim(); shutHits(); emit('seek', b.dataset.in, q); } });
+document.addEventListener('click', e => { if (!e.target.closest('.search') && !e.target.closest('#welcome')) shutHits(); });
+$('.search').addEventListener('focusout', e => { if (e.relatedTarget && !e.relatedTarget.closest('.search')) shutHits(); });
 /* ---------- person page ---------- */
 const EV = { BIRT: 'Born', CHR: 'Christened', BAPM: 'Baptised', DEAT: 'Died', BURI: 'Buried', MARR: 'Married', DIV: 'Divorced', RESI: 'Lived', OCCU: 'Occupation', EMIG: 'Emigrated', IMMI: 'Arrived', NATU: 'Naturalised', MILI: 'Military service', EVEN: 'Event', PROB: 'Probate', WILL: 'Will', MARB: 'Marriage bond', CENS: 'Census', EDUC: 'Education', GRAD: 'Graduated', RELI: 'Religion', ADOP: 'Adopted', CREM: 'Cremated', ORDN: 'Ordained', RETI: 'Retired', PROP: 'Property' };
 function openPanel(id) {
@@ -1739,17 +2335,17 @@ function openPanel(id) {
   const portrait = portraitOf(id); // a likeness only, never a document photographed
   const narrative = p.narrative ? splitNarrative(p.narrative) : null;
   let h = '';
-  h += `<div class="pnav"><button data-nav="-1" ${hpos > 0 ? '' : 'disabled'} title="Back (Alt+Left)">‹ Back</button><button data-nav="me" title="Go to you (Y)">You</button><button data-nav="1" ${hpos < hist.length - 1 ? '' : 'disabled'} title="Forward (Alt+Right)">Forward ›</button>`
-    + (id === ROOT ? `<span class="isme">This is you</span>` : `<button data-nav="root" class="meBtn" title="Rearrange the whole tree around this person: their parents, cousins and ancestors, and every relationship from their point of view">This is me</button>`) + `</div>`;
-  h += `<div class="era">${esc(e.label)} · ${esc(relLabel(id))}</div>`;
+  h += `<div class="pnav">${hist.length > 1 ? `<button data-nav="-1" ${hpos > 0 ? '' : 'disabled'} title="Back (Alt+Left)">‹ Back</button><button data-nav="1" ${hpos < hist.length - 1 ? '' : 'disabled'} title="Forward (Alt+Right)" aria-label="Forward">›</button>` : ''}`
+    + (id === ROOT ? `<span class="isme">This is you</span>` : !alive[id] ? '' : `<button data-nav="root" class="meBtn" title="Rearrange the whole tree around this person: their parents, cousins and ancestors, and every relationship from their point of view">This is me</button>`) + `</div>`;
+  h += `<div class="era">${p.by || p.dy ? esc(e.label) + ' · ' : ''}${esc(relLabel(id))}</div>`;
   const ageNow = ageText(id);
   h += `<h1>${NOTABLE[id] ? '<span class="star" title="Noteworthy">★</span> ' : ''}${esc(p.name)}</h1><div class="dates">${esc(lifeLine(id))}${/^died/.test(ageNow) ? ' · ' + ageNow : ''}</div>`;
   if (NOTABLE[id]) h += `<div class="notable">★ ${inline(NOTABLE[id])}</div>`;
-  if (portrait) h += `<div class="photo"><img src="${media(portrait.file)}" alt="" data-cap="${esc(portrait.title)}"></div>`;
+  if (portrait) h += `<div class="photo"><img src="${media(portrait.file)}" data-file="${esc(portrait.file)}" alt="" data-cap="${esc(portrait.title)}"></div>`;
   // how you are related: the chain of people from you to them
   const k = kin(id);
   if (k && id !== ROOT && k.path.length > 1) {
-    h += `<div class="kin"><div class="kinname">Your ${esc(k.name.replace(/^your /, ''))}</div>`;
+    h += `<div class="kin"><div class="kinname">${esc(yourKin(k).replace(/^./, c => c.toUpperCase()))}${k.also ? ` <small>(also your ${esc(k.also)})</small>` : ''}</div>`;
     // an ancestor through more than one line: say so, with each depth and the child each line runs through
     const lines = ancestorLines(id), total = lines.reduce((a, l) => a + l.count, 0);
     if (total > 1) {
@@ -1768,25 +2364,25 @@ function openPanel(id) {
     h += `</ol>`;
     // a blood relative: every step of the chain is a parent link, so name the weakest one
     if (k.a) {
-      const w = weakestLink(k.path);
-      if (w) h += `<div class="weakest">${w.grade === 'PROVEN' ? 'Every link between you and them is proven.'
-        : `Weakest link between you and them: ${w.child === ROOT ? 'you' : linkTo(w.child)} to ${linkTo(w.parent)} <span class="grade">${esc(GRADE_WORD[w.grade])}</span>`}</div>`;
+      h += chainHTML(k.path);
     }
     h += `</div>`;
   }
   if (narrative) {
     // the life sketches are written from Maxwell's point of view: say so when someone else is at the centre
-    if (ROOT !== HOME_ROOT) { const hn = esc(shortName(P[HOME_ROOT].name).split(' ')[0]); h += `<p class="voice">Written for ${hn}: “your” in this story means ${{ M: 'him', F: 'her' }[sexOf(HOME_ROOT)] || hn}, not ${esc(P[ROOT].name)}.</p>`; }
+    if (ROOT !== HOME_ROOT && /\byou(rs?)?\b/i.test(p.narrative)) { const hn = esc(shortName(P[HOME_ROOT].name).split(' ')[0]); h += `<p class="voice">Written for ${hn}: “your” in this story means ${{ M: 'him', F: 'her' }[sexOf(HOME_ROOT)] || hn}, not ${esc(P[ROOT].name)}.</p>`; }
     if (narrative.short) h += `<p class="short">${inline(narrative.short)}</p>`;
-    h += md(narrative.rest);
-  } else if (p.summary) {
+    // the life first; how it is known, and what is still open, folded behind one heading
+    const cut = narrative.rest.split(/\n(?=## )/), back = x => /^\s*## +(how we know|open questions|sources?|notes)\b/i.test(x);
+    h += md(cut.filter(x => !back(x)).join('\n')); const ev = cut.filter(back);
+    if (ev.length) h += `<details class="evid"><summary>How we know this</summary>${md(ev.join('\n').replace(/^\s*## +how we know[^\n]*\n/i, ''))}</details>`;  } else if (p.summary) {
     h += `<p class="short">${inline(p.summary)}</p>`;
   }
   h += lifeStoryHtml(id, !!narrative);
   // arrival
   const a = arrival[id];
   if (a) {
-    h += `<h2>Arrival in America</h2><div class="arrival">`;
+    h += `<h2>${a.us ? 'Arrival in America' : 'Where they came from'}</h2><div class="arrival">`;
     h += `<div><b>From:</b> ${esc(fmtPlace(a.origin.name))}${a.origin.y1 ? ' (' + a.origin.y1 + ')' : ''}<br><small>${esc(a.origin.desc || '')}</small></div>`;
     if (a.port) h += `<div><b>Landed:</b> ${esc(fmtPlace(a.port.name))}${a.port.y1 ? ' (' + a.port.y1 + ')' : ''}<br><small>${esc(a.port.desc || '')}</small></div>`;
     if (a.settle) h += `<div><b>Settled:</b> ${esc(fmtPlace(a.settle.name))}${a.settle.y1 ? ' (' + a.settle.y1 + ')' : ''}<br><small>${esc(a.settle.desc || '')}</small></div>`;
@@ -1821,7 +2417,7 @@ function openPanel(id) {
   const ageTag = a => a ? ` <small class="age">(${a.approx ? 'about ' : ''}${a.n})</small>` : '';
   const paAges = pa.map(x => Fm.ageBetween(Fm.birthOf(P[x]), bMe));
   // the evidence badge: one after both parents, or one after each where the note grades the two links differently
-  const gBadge = g => g ? `<span class="grade" title="evidence for this parent link">${g}</span>` : '';
+  const gBadge = g => g ? `<span class="grade" title="How good the evidence is for this parent: ${esc(GRADE_SAYS[GRADE_WORD[g]] || '')}">${esc(GRADE_WORD[g] || String(g).toLowerCase())}</span>` : '';
   const paSplit = p.pg && pa.length === 2 && noteGrade(id, pa[0]) !== noteGrade(id, pa[1]);
   if (pa.length) h += `<li>Parents: ${pa.map((x, i) => linkTo(x) + (paAd ? '' : pediTag(id, x)) + (paSplit ? gBadge(noteGrade(id, x)) : '') + (paAges[i] ? ` <small class="age">(aged ${Fm.ageWords(paAges[i])})</small>` : '')).join(' and ')}${paAges.some(Boolean) ? ` <small class="age">when ${pron} ${was} born</small>` : ''}${paAd ? pediTag(id, pa[0]) : ''}${paSplit ? '' : gBadge(noteGrade(id, pa[0]))}</li>`;
   const spAges = s => {
@@ -1838,12 +2434,12 @@ function openPanel(id) {
   if (ch.length) h += `<li>Children${chAges.some(Boolean) ? ` <small class="age">(${{ he: 'his', she: 'her' }[pron] || 'their'} age at each birth)</small>` : ''}: ${ch.map((c, i) => linkTo(c) + pediTag(c, id) + ageTag(chAges[i])).join(', ')}</li>`;
   const sb = siblings(id); if (sb.length) h += `<li>Siblings: ${sb.map(linkTo).join(', ')}</li>`;
   h += `</ul></div>`;
-  if (p.gradeText && !narrative) h += `<h2>How we know</h2><p>${inline(p.gradeText.replace(/^EVIDENCE GRADE:\s*/, ''))}</p>`;
+  if (p.gradeText && !narrative) h += `<details class="evid"><summary>How we know this</summary><p>${inline(p.gradeText.replace(/^EVIDENCE GRADE:\s*/, ''))}</p></details>`;
   // documents and other photos
   const gallery = docs.concat(photos.filter(m => m !== portrait));
   if (gallery.length) {
     h += `<h2>Documents and pictures</h2><div class="docs">`;
-    gallery.forEach(m => { h += `<figure><img loading="lazy" src="${media(m.file)}" alt="" data-cap="${esc(m.title)}"><figcaption>${esc(m.title || m.file.split('/').pop())}</figcaption></figure>`; });
+    gallery.forEach(m => { h += `<figure><img loading="lazy" src="${window.__records ? esc(window.__records.thumb(m.file)) : media(m.file)}" data-file="${esc(m.file)}" alt="" data-cap="${esc(m.title)}"><figcaption>${esc(m.title || m.file.split('/').pop())}</figcaption></figure>`; });
     h += `</div>`;
   }
   // places
@@ -1862,11 +2458,11 @@ function openPanel(id) {
   // research notes
   const notes = arr(p.notes).filter(n => !/^(SUMMARY:|EVIDENCE GRADE:|Life sketch:|NOTABLE:)/.test(n));
   if (notes.length) {
-    h += `<h2>Research notes</h2><details><summary>${notes.length} note${notes.length > 1 ? 's' : ''} from the tree file</summary>`;
+    h += `<details class="evid"><summary>Research notes (${notes.length})</summary>`;
     notes.forEach(n => { h += `<div class="note">${inline(n)}</div>`; });
     h += `</details>`;
   }
-  h += `<div class="pfoot"><button class="copylink" data-copylink title="Copy a link that opens the tree on ${esc(p.name)}, as you see it now (whose view, Relatives, Shared, year)">Copy a link to this view</button></div>`;
+  h += `<div class="pfoot">${id === ROOT || alive[id] ? '' : `<button class="copylink" data-nav="root" title="Rearrange the whole tree around this person: their parents, cousins and ancestors, and every relationship from their point of view">See the tree from here</button> `}<button class="copylink" data-copylink title="Copy a link that opens the tree on ${esc(p.name)}, as you see it now (whose view, Relatives, Shared, year)">Copy a link to this view</button></div>`;
   h += `<p style="opacity:.5;font-size:12px;margin-top:24px">${id}${p.sketch ? ' · life sketch ' + esc(p.sketch) : ''}</p>`;
   $('#panelBody').innerHTML = h;
   setOffset();
@@ -1876,7 +2472,7 @@ function openPanel(id) {
     const [via, depth] = b.dataset.flyline.split('|'), path = linePath(id, via, +depth);
     if (path && window.__tree.startFly) window.__tree.startFly(path, id);
   });
-  $('#panelBody').querySelectorAll('.pnav button').forEach(b => b.onclick = () => b.dataset.nav === 'me' ? focusPerson(ROOT) : b.dataset.nav === 'root' ? setRoot(id) : goHist(+b.dataset.nav));
+  $('#panelBody').querySelectorAll('.pnav button').forEach(b => b.onclick = () => b.dataset.nav === 'me' ? focusPerson(ROOT) : b.dataset.nav === 'root' ? (alive[id] ? centreOn(id) : setRoot(id)) : goHist(+b.dataset.nav));
   $('#panelBody').querySelectorAll('img[data-cap]').forEach(img => img.onclick = () => { const lb = $('#lightbox'); lb.querySelector('img').src = img.src; lb.querySelector('.cap').textContent = img.dataset.cap || ''; lb.hidden = false; });
   emit('panel', id);
 }
@@ -1884,12 +2480,12 @@ function closePanel() { $('#panel').hidden = true; setOffset(); }
 // centre the view in the space between the docks and below the top bar
 function setOffset() {
   const L = dockLeft(), R = dockRight(), T = topH(), st = document.documentElement.style, pan = $('#panel');
-  st.setProperty('--lw', dockLeft(false) + 'px'); st.setProperty('--rw', R + 'px'); st.setProperty('--top', T + 'px');
+  st.setProperty('--lw', dockLeft(false) + 'px'); st.setProperty('--rw', R + 'px'); st.setProperty('--top', $('#topbar').offsetHeight + 'px');
   // phone: the sheet's height, and how much of the bottom the sheet and the strip take
-  if (pan.hidden) sheetFull = false;
+  if (pan.hidden) sheetFull = innerHeight <= 500; // a phone on its side: the page opens at full height
   document.body.classList.toggle('sheetfull', narrow() && !pan.hidden && sheetFull);
   st.setProperty('--sheet', curSheet() + 'px'); st.setProperty('--sheet-open', (narrow() && !pan.hidden ? curSheet() : 0) + 'px');
-  const B = dockBottom(); st.setProperty('--bot', B + 'px');
+  const B = dockBottom(); st.setProperty('--bot', B + 'px'); st.setProperty('--tl', ($('#timeline').hidden ? 0 : $('#timeline').offsetHeight + 14) + 'px');
   $('#sheetGrip').setAttribute('aria-expanded', sheetFull);
   camera.setViewOffset(innerWidth, innerHeight, (R - L) / 2, (B - T) / 2, innerWidth, innerHeight);
   invalidate();
@@ -1938,7 +2534,7 @@ function shortName(n) { const parts = String(n || '').split(' '); return parts.l
 function lifeStoryBody(id, folded) {
   const s = window.TREE_STORIES && window.TREE_STORIES[id];
   if (!s) return '';
-  const body = String(s).split(/\n\n+/).map(t => `<p>${esc(t)}</p>`).join('') + `<p class="storycap">Assembled automatically from the tree's records.</p>`;
+  const body = String(s).replace(/\b(o|O)ne children (are\b)?/g, (m, o, a) => o + 'ne child ' + (a ? 'is' : '')).split(/\n\n+/).map(t => `<p>${esc(t)}</p>`).join('') + `<p class="storycap">Assembled automatically from the tree's records.</p>`;
   return folded ? `<details class="lifestory"><summary>The short version from the records</summary>${body}</details>` : `<h2>Life story</h2><div class="lifestory">${body}</div>`;
 }
 function lifeStoryHtml(id, folded) {
@@ -1962,23 +2558,38 @@ function relLabel(id) {
     // ancestor can sit on a deeper ring than that) and adds "(by adoption)" where it applies
     const k = kin(id), ln = LINE_NAME[line[id]] ? LINE_NAME[line[id]] + ' line' : null;
     const g = k && k.d1 != null ? k.d1 : gen[id];
-    const name = k && k.name ? 'your ' + k.name.replace(/^your /, '') : 'direct ancestor: ' + (g === 1 ? 'parent' : g === 2 ? 'grandparent' : g === 3 ? 'great-grandparent' : `${g - 2}× great-grandparent`);
+    const name = k && k.name ? yourKin(k) : 'direct ancestor: ' + (g === 1 ? 'parent' : g === 2 ? 'grandparent' : g === 3 ? 'great-grandparent' : `${g - 2}× great-grandparent`);
     return name + (ln ? ' · ' + ln : '');
   }
   const ln = Object.assign({ pat: 'father’s', mat: 'mother’s' }, LINE_NAME)[line[id]];
   const k = kin(id);
-  return (k ? 'your ' + k.name.replace(/^your /, '') : 'relative') + (ln ? ' · ' + ln + ' side' : '');
+  // no side for your own brothers and sisters, everyone below them, and relatives by your own marriage
+  const kd = k && (k.d1 != null ? k : k.spouseOf ? kin(k.spouseOf) : null), noSide = k && (k.bySpouse || (kd && (kd.bySpouse || kd.d1 <= 1)));
+  return (k ? yourKin(k) : 'relative') + (ln && !noSide ? ' · ' + ln + ' side' : '');
 }
 function splitNarrative(t) {
   const out = { short: '', rest: t };
   const m = t.match(/##\s*Short version\s*\n+([\s\S]*?)(?=\n##\s)/i);
   let rest = t.replace(/^#\s[^\n]*\n/, '').replace(/^\s*(Line|Relationship):[^\n]*\n/gim, '');
   if (m) { out.short = m[1].trim(); rest = rest.replace(m[0], ''); }
-  out.rest = rest;
+  out.rest = rest.replace(/(^|\n)## +(still to find|what is still missing)[^\n]*\n[\s\S]*?(?=\n## |$)/gi, ''); // the researcher's own list of things to do
   return out;
 }
+// the researcher's shorthand, left out where a relative reads: record numbers, the day a note was made, file names, how a
+// thing was read; months in capitals are written out
+const MONTH = { JAN: 'January', FEB: 'February', MAR: 'March', APR: 'April', MAY: 'May', JUN: 'June', JUL: 'July', AUG: 'August', SEP: 'September', OCT: 'October', NOV: 'November', DEC: 'December' };
+function tidy(s) {
+  return String(s == null ? '' : s).replace(/\b(?:In the tree as @?[IN]\d+@?|Tree records? [^.;]*@[^.;]*)[;,.]\s*(\w)/g, (m, c) => c.toUpperCase()).replace(/\bTree record @I\d+@, (\w)/g, (m, c) => c.toUpperCase())
+    .replace(/\s*\((?:[Ss]ee |[Ss]ketch(?:es)?,? |the sketch |(?:his|her) sketch,? )+`?[IN]\d{1,5}[^()]*\)/g, '').replace(/; see `?[IN]\d{1,5}(?:-[\w-]+\.md`?)?[^().;]*/g, '')
+    .replace(/(^|[.)] )[^.()]{0,120}\b(?:[Ss]ketch(?:es)?|in the tree as|[Cc]rops|[Cc]opies)\b[^.()]{0,60}(?:\b[IN]\d{2,5}\b|media\/)[^.]*\.(?:(?:jpe?g|png)\b[^.]*\.?)*/g, '$1')
+    .replace(/[;,]? ?(?:[Ss]ee )?(?:the sketch of [^,()]+, )?`?\b[IN]\d{1,5}-[\w-]+\.md`?/g, '').replace(/`?\bmedia\/[\w\/.-]+\.(?:jpe?g|png)`?/g, 'the picture').replace(/[,;]?\s*\.{2,3}-[\w-]+\.(?:jpe?g|png)/g, '')
+    .replace(/\s*\(?@?\b[IN]\d{2,5}\b@?(?:[-–](?:[IN]?\d+)?)?(?:(?:, | and |; )@?[IN]\d{2,5}\b@?)*\)?(?=$|[\s,.;:)])/g, m => /^\s*\(/.test(m) !== /\)$/.test(m) ? m.replace(/@?\b[IN]\d{2,5}\b@?/g, '').replace(/,| and /g, '').trimEnd() : '').replace(/\s*\(\s*[;,.]?\s*\)/g, '').replace(/~~[^~]*~~\s*/g, '').replace(/\s*\((?:\d{1,2} )?(?:NOV|DEC|Nov|Dec|November|December) 2026[^()]*\)/g, '')
+    .replace(/\s*\((?:see )?[ISNF]\d{1,5}(?:(?:, | and |; |–|-)[ISNF]?\d{1,5})*\)/g, '').replace(/\s*\([RIWCS](?:(?:, | and |; )[RIWCS])*\)/g, '').replace(/[,;]?\s*\(?\bfold-in \d+\)?/gi, '')
+    .replace(/[,;.]?\s*\b(?:screen (?:crop|capture)|crop saved)\b(?:[ ,]*\d{1,2} \w{3,9} 2026)?/gi, '').replace(/`?\bresearch\/[\w\/.-]+\w`?/g, 'the research files')
+    .replace(/\b(\d{1,2} )?(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)( \d{3,4})\b/g, (m, d, o, y) => (d || '') + MONTH[o] + y);
+}
 function inline(s) {
-  let t = esc(s);
+  let t = esc(tidy(s));
   t = t.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
   t = t.replace(/(^|[\s(])(https?:\/\/[^\s)<]+)/g, '$1<a href="$2" target="_blank" rel="noopener">link</a>');
   t = t.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>').replace(/`([^`]+)`/g, '<code>$1</code>');
@@ -2006,8 +2617,7 @@ function md(src) {
 }
 
 /* ---------- loop ---------- */
-addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; setOffset(); camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); labelRenderer.setSize(innerWidth, innerHeight); invalidate(); });
-let lastVis = 0;
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; setOffset(); camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); invalidate(); });
 function frame(now) {
   requestAnimationFrame(frame);
   if (tween) {
@@ -2021,8 +2631,14 @@ function frame(now) {
     ids.forEach(id => nodes[id].position.lerpVectors(morph.from[id], morph.to[id], e));
     if (morph.s0) ids.forEach(id => nodes[id].scale.setScalar(morph.s0[id] + (morph.s1[id] - morph.s0[id]) * e));
     if (morph.extra) morph.extra.forEach(x => x.m.position.lerpVectors(x.from, x.to, e));
+    if (morph.bub) morph.bub.forEach(x => { x.m.position.lerpVectors(x.from, x.to, e); x.m.scale.setScalar(x.s0 + (x.s1 - x.s0) * e); });
     updateEdges(); nodesDirty = true;
     if (k >= 1) morph = null;
+  }
+  const dt = Math.min(100, now - lastFrame); lastFrame = now;
+  if (zoomLeft) {
+    const part = Math.abs(zoomLeft) < 0.002 ? zoomLeft : zoomLeft * (1 - Math.exp(-dt / 55));
+    zoomLeft -= part; zoomAt(Math.exp(part), zoomXY[0], zoomXY[1]); zoomFamilies(now);
   }
   controls.update(); // fires 'change' (and so invalidate) while the camera moves, damping included
   // the selected person's glow breathes gently for a few seconds after they are opened, then settles
@@ -2043,7 +2659,8 @@ function frame(now) {
     edges.forEach(x => { if (x.tube) x.rNow = Math.max(x.tubeR, 1.1 * camera.position.distanceTo(x.tube.mid) / ppu); });
     tubesDirty = true;
   }
-  if (now - lastVis > 120) { updateLabelVisibility(); lastVis = now; }
+  if (now - lastVis > 120) { camera.updateMatrixWorld(); updateLabelVisibility(); // where the camera is now, not at the last frame
+    lastVis = now; }
   if (nodesDirty) syncNodes();
   if (tubesDirty) syncTubes();
   if (timing) { // the lighter-drawing check: how long the graphics card takes over one frame (reading one pixel waits for it)
@@ -2070,7 +2687,7 @@ function applyTheme(t, live) {
 }
 $('#btnTheme').addEventListener('click', () => applyTheme(THEME === 'light' ? 'night' : 'light', true));
 applyTheme(THEME, false);
-buildRings(); styleNodes();
+buildRings(); styleNodes(); dressBubbles();
 applyHighlight();
 document.getElementById('loading').remove();
 setOffset(); goHome(1);
@@ -2121,13 +2738,13 @@ function syncURL() {
   q.set('rel', relLimit >= 99 ? 'all' : String(relLimit));
   q.set('shared', REPEAT ? 'line' : 'once');
   if (yearOn) q.set('year', String(yearVal)); else q.delete('year');
-  const s = u.toString(); if (s !== location.href) history.replaceState(null, '', s);
+  const s = u.toString(); if (s !== location.href) history.replaceState(history.state, '', s);
   return s;
 }
 const syncSoon = () => { clearTimeout(urlT); urlT = setTimeout(syncURL, 300); };
 function copyLink() {
   const url = syncURL(), who = focusId ? P[focusId].name : ROOT !== HOME_ROOT ? P[ROOT].name + '’s view' : 'this view';
-  const done = ok => toast(ok ? `Link copied: it opens ${esc(who)} as you see it now (wherever this viewer can be reached, such as the same shared folder or site).`
+  const done = ok => toast(ok ? `Link copied: it opens ${esc(who)} as you see it now.`
     : `Copy this link: <input class="linkbox" value="${esc(url)}" readonly>`, ok ? 5000 : 12000);
   const fallback = () => {
     const ta = document.createElement('textarea'); ta.value = url; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select();
@@ -2142,10 +2759,11 @@ document.addEventListener('click', e => { if (e.target.closest('[data-copylink]'
   const y = parseInt(URLQ.get('year'), 10);
   if (y >= YEAR_MIN && y <= YEAR_MAX) { yearVal = y; $('#btnTimeline').click(); }
   const p = URLQ.get('p');
-  if (p && P[baseOf(p)]) setTimeout(() => focusPerson(baseOf(p)), 60);
+  if (p && P[baseOf(p)]) setTimeout(() => { const id = baseOf(p); hist = [id]; hpos = 0; focusPerson(id, id !== ROOT, true); if (id === ROOT) goHome(); }, 60); // the centre person: their page beside the whole tree
   ['focus', 'clear', 'rel', 'relayout', 'year'].forEach(n => (hooks[n] = hooks[n] || []).push(syncSoon));
 })();
 window.__tree = {
+  media, EV, md, inline, tidy, alive, setRoot, centreOn, toast2: toast, updateBanner, set findMe(f) { findMe = f; }, get findMe() { return findMe; }, splitNarrative, portraitOf, famPeople, bubbles, folded, fan, openFamily, closeFamily, famName, setRel, get openFam() { return openFam; }, get relLimit() { return relLimit; }, rG, yG,
   P, F, D, ids, gen, line, direct, focusPerson, clearFocus, nodes, MF, setView, labels, camera, controls, edges, scene, kin,
   renderer, labelRenderer, layerObjs, placesBy, arrival, pos3, flyTo, applyHighlight, setOffset, colorOf, era, estYear,
   parents, children, spouses, siblings, fatherMother, pediOf, sexOf, lifeLine, relLabel, shortName, placeShort, fmtPlace, fmtDate, yrs: yearsText, esc, hiddenRel, kinName,
@@ -2157,7 +2775,7 @@ window.__tree = {
   setFocusSet(s) { focusSet = s; }, setHover(id) { hoverId = id; },
   setYear(y) { setYear(Math.min(YEAR_MAX, Math.max(YEAR_MIN, y))); }, showTimeline(on) { if (yearOn !== on) $('#btnTimeline').click(); }, YEAR_MIN, YEAR_MAX,
   // for plan.js (ring plan, "Lost?" chip) and the other improvements of 5 Dec 2026
-  lightLine, lightDescendants, lightAllLines, get spot() { return spot; }, linkGrade, weakestLink, GRADE_WORD, ringRoster, pedigreeAt, openRoster, genLabel, setHover2(id) { hoverId = id; applyHighlight(); }, goHome, fitView, fitPoints, Q, SP, SIDE, GP, LINE_NAME, HOME_LINE_NAME, BRANCH, radius, hop, toast, calm,
+  lightLine, lightDescendants, lightAllLines, get spot() { return spot; }, linkGrade, weakestLink, GRADE_WORD, ringRoster, pedigreeAt, openRoster, genLabel, setHover2(id) { hoverTo(id); }, goHome, fitView, fitPoints, Q, SP, SIDE, GP, LINE_NAME, HOME_LINE_NAME, BRANCH, radius, hop, toast, calm,
   get morphing() { return !!morph; }, get frameMs() { return frameMs; }, get lightMode() { return lightMode; }, loseExt, get focusSet() { return focusSet; }, get scheme() { return scheme; },
 };
 })();

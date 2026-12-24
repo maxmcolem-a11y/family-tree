@@ -3,14 +3,14 @@
    body.glass.night = Night glass (deep slate, amber accent)
    Loaded after style.css; everything here is scoped to body.glass, so removing this file restores the old look. */
 body.glass.light{
-  --bg:#f7f7f5; --glass:rgba(255,255,255,.72); --glass-strong:rgba(255,255,255,.92); --edge:rgba(0,0,0,.09); --edge-hi:rgba(255,255,255,.95);
-  --ink:#111; --muted:#767676; --hair:rgba(0,0,0,.12); --accent:#d7261e; --accent-ink:#fff; --chip:#111; --chip-ink:#fff;
+  --bg:#f7f7f5; --glass:rgba(255,255,255,.9); --glass-strong:rgba(255,255,255,.92); --edge:rgba(0,0,0,.09); --edge-hi:rgba(255,255,255,.95);
+  --ink:#111; --muted:#5f5f5f; --hair:rgba(0,0,0,.12); --accent:#d7261e; --accent-ink:#fff; --chip:#111; --chip-ink:#fff;
   --lbl-bg:rgba(255,255,255,.84); --lbl-ink:#111; --lbl-edge:rgba(0,0,0,.10); --hover:rgba(0,0,0,.05); --shade:0 6px 24px rgba(0,0,0,.08);
   --gold:#9a7412; --gold-edge:#c9a227; --star:#b8860b;
   --moore:#4a6b8a; --lasher:#6b7f5a; --mee:#9a6a5a; --nichols:#8a7a4a; --core:#1a1a1a; --adopt:#9a5a8e;
 }
 body.glass.night{
-  --bg:#151a22; --glass:rgba(34,41,52,.62); --glass-strong:rgba(28,34,44,.92); --edge:rgba(255,255,255,.10); --edge-hi:rgba(255,255,255,.14);
+  --bg:#151a22; --glass:rgba(34,41,52,.9); --glass-strong:rgba(28,34,44,.92); --edge:rgba(255,255,255,.10); --edge-hi:rgba(255,255,255,.14);
   --ink:#eef1f5; --muted:#9aa4b2; --hair:rgba(255,255,255,.12); --accent:#f2a93b; --accent-ink:#151a22; --chip:#eef1f5; --chip-ink:#151a22;
   --lbl-bg:rgba(21,26,34,.80); --lbl-ink:#eef1f5; --lbl-edge:rgba(255,255,255,.10); --hover:rgba(255,255,255,.07); --shade:0 8px 30px rgba(0,0,0,.45);
   --gold:#ffd98a; --gold-edge:#a88a4a; --star:#ffd76a;
@@ -22,18 +22,17 @@ html:has(body.glass){background:var(--bg)}
 /* one recipe for every floating panel */
 body.glass .brand,body.glass .search #search,body.glass .tools,body.glass #views>button,body.glass #views .relslider,body.glass #views .sharedbox,
 body.glass #timeline,body.glass #legend,body.glass #arrlist,body.glass #listview,body.glass #tip,body.glass #toast,body.glass #flycap,body.glass #chart,body.glass #relLabel,body.glass .rcap{
-  background:var(--glass);border:0.5px solid var(--edge);box-shadow:var(--shade),inset 0 0 0 0.5px var(--edge-hi);
-  -webkit-backdrop-filter:blur(18px) saturate(1.3);backdrop-filter:blur(18px) saturate(1.3);color:var(--ink)}
+  background:var(--glass);border:0.5px solid var(--edge);box-shadow:var(--shade),inset 0 0 0 0.5px var(--edge-hi);color:var(--ink)}
 
 /* top: brand card, search pill and tool pill float over the tree */
 body.glass #topbar{top:12px;left:12px;right:12px;padding:0;gap:10px;background:none;border:none;box-shadow:none;pointer-events:none;align-items:center}
 body.glass #topbar>*{pointer-events:auto}
 body.glass .brand{font-family:Inter,sans-serif;font-size:17px;font-weight:500;letter-spacing:-.02em;color:var(--ink);padding:7px 14px 8px;border-radius:14px;line-height:1.05}
-body.glass .brand::before{content:'Family archive';display:block;font-size:10px;font-weight:400;letter-spacing:.06em;color:var(--muted);margin-bottom:2px}
+
 body.glass .search{max-width:300px}
 body.glass #search{border-radius:20px;padding:9px 14px;font-family:Inter,sans-serif;font-size:13px;color:var(--ink)}
 body.glass #search::placeholder{color:var(--muted)}
-body.glass #results{top:42px;background:var(--glass-strong);border:0.5px solid var(--edge);border-radius:14px;box-shadow:var(--shade);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+body.glass #results{top:42px;background:var(--glass-strong);border:0.5px solid var(--edge);border-radius:14px;box-shadow:var(--shade);}
 body.glass #results li:hover,body.glass #results li.sel{background:var(--hover)}
 body.glass #results small.rel{color:var(--accent);opacity:1}
 body.glass #results li.more:hover{background:none}
@@ -42,7 +41,7 @@ body.glass .tools button{font-family:Inter,sans-serif;font-size:12.5px;padding:6
 body.glass .tools button:hover{background:var(--hover)}
 body.glass .tools button.on{background:var(--chip);color:var(--chip-ink)}
 body.glass #btnTheme{color:var(--muted)}
-body.glass #viewas{background:var(--glass);border:0.5px solid var(--accent);color:var(--ink);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+body.glass #viewas{background:var(--glass);border:0.5px solid var(--accent);color:var(--ink);}
 body.glass #viewas b{color:var(--ink)}
 body.glass #viewas button{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 
@@ -129,7 +128,7 @@ body.glass #loading{background:var(--bg)}
 body.glass #spinner{background:color-mix(in srgb,var(--bg) 65%,transparent)}
 body.glass #loading .ring,body.glass #spinner .ring{border-color:var(--hair);border-top-color:var(--accent);border-right-color:var(--accent)}
 body.glass #help{background:rgba(0,0,0,.35)}
-body.glass #help .box{background:var(--glass-strong);border:0.5px solid var(--edge);border-radius:20px;box-shadow:var(--shade);color:var(--ink);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+body.glass #help .box{background:var(--glass-strong);border:0.5px solid var(--edge);border-radius:20px;box-shadow:var(--shade);color:var(--ink);}
 body.glass #help h2{font-family:Inter,sans-serif;font-weight:500;letter-spacing:-.02em;color:var(--ink)}
 body.glass #help td{border-bottom:0.5px solid var(--hair)}
 body.glass #help .scheme{background:var(--hover);border:0.5px solid var(--hair);border-radius:12px}
@@ -169,14 +168,13 @@ body.glass .leaflet-control-attribution{background:var(--glass-strong)!important
 body.glass .leaflet-control-attribution a{color:var(--accent)!important}
 body.glass .mstop{background:var(--accent);border-color:var(--bg);color:var(--accent-ink);font-family:Inter,sans-serif}
 
-@media (max-width:700px){body.glass #legend,body.glass #arrlist,body.glass #listview{left:0;right:0;width:auto;border-radius:18px 18px 0 0;bottom:0}body.glass #panel{right:0;width:100vw;border-radius:18px 18px 0 0;bottom:0}
+@media (max-width:820px),(max-height:500px){body.glass #legend,body.glass #arrlist,body.glass #listview{left:0;right:0;width:auto;border-radius:18px 18px 0 0;bottom:0}body.glass #panel{right:0;width:100vw;border-radius:18px 18px 0 0;bottom:0}
   body.glass #search{font-size:16px}} /* 16px or more, or iOS Safari zooms the page when the box is tapped */
 
 /* person pages follow the theme (the per-generation era styling is switched off) */
 body.glass.light{--p-bg:rgba(255,255,255,.94);--p-ink:#111;--p-rule:rgba(0,0,0,.14);--p-link:#111;--p-link-hi:#d7261e;--p-tint:rgba(0,0,0,.035)}
 body.glass.night{--p-bg:rgba(28,34,44,.94);--p-ink:#eef1f5;--p-rule:rgba(255,255,255,.14);--p-link:#eef1f5;--p-link-hi:#f2a93b;--p-tint:rgba(255,255,255,.05)}
-body.glass #panel{--paper:var(--p-bg);--ink:var(--p-ink);--rule:var(--p-rule);background:var(--p-bg);background-image:none;color:var(--p-ink);
-  -webkit-backdrop-filter:blur(20px) saturate(1.3);backdrop-filter:blur(20px) saturate(1.3);font-family:Georgia,'Libre Baskerville',serif}
+body.glass #panel{--paper:var(--p-bg);--ink:var(--p-ink);--rule:var(--p-rule);background:var(--p-bg);background-image:none;color:var(--p-ink);font-family:Georgia,'Libre Baskerville',serif}
 body.glass #panel #panelBody{border:none;outline:none;margin:0;padding:18px 26px 40px}
 body.glass #panel h1,body.glass #panel h2,body.glass #panel h3{font-family:Inter,sans-serif;font-weight:500;letter-spacing:-.02em;color:var(--p-ink)}
 body.glass #panel h1{font-size:28px}

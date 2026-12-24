@@ -11,13 +11,18 @@
 <link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="phone.css">
 <link rel="stylesheet" href="more.css">
+<link rel="stylesheet" href="trial.css">
+<link rel="stylesheet" href="records.css">
+<link rel="stylesheet" href="story.css">
+<link rel="stylesheet" href="shelf.css">
+<link rel="stylesheet" href="front.css">
 </head>
 <body>
 <script>try { document.body.className = 'glass ' + (localStorage.getItem('treeTheme') === 'night' ? 'night' : 'light'); } catch (err) { document.body.className = 'glass light'; }</script>
 <div id="stage"></div>
 
 <header id="topbar">
-  <div class="brand">Moore Family Tree</div>
+  <button type="button" class="brand" title="Back to the whole tree">Moore Family Tree</button>
   <div class="search">
     <input id="search" type="search" placeholder="Find a person…" autocomplete="off">
     <ul id="results" hidden></ul>
@@ -25,22 +30,31 @@
   <div id="viewas" hidden></div>
   <button id="btnMenu" aria-expanded="false" aria-controls="tools" aria-label="Menu" title="Menu">☰</button>
   <div class="tools" id="tools">
-    <button id="btnNotable" title="Show the noteworthy people (gold star) and why each is noteworthy">★ Noteworthy</button>
-    <button id="btnMayflower" title="Show the Mayflower passengers and the line from each down to you">Mayflower</button>
-    <button id="btnArrivals" title="Show when and how each line came to America">Arrivals</button>
+    <button id="btnStories" title="Everyone with a story, to browse and search (S)">Stories</button>
+    <button id="btnRecords" title="Every record and picture in the tree: search them, and read them full size (R)">Records</button>
+    <button id="btnPlaces" title="Every town the family lived in, and who was where in any year (W or M)">Places</button>
     <button id="btnTimeline" title="Show who was alive in a given year, with lifespan bars (L)">Timeline</button>
-    <button id="btnMap" title="Show where the family lived, on a map (M)">Map</button>
-    <button id="btnList" title="The whole tree as a plain list: the direct line by generation and each family under its ancestor; works with the keyboard and screen readers (O)">List</button>
-    <button id="btnLegend" title="What the colours and lines mean">Legend</button>
-    <button id="btnPlan" title="A small plan of the tree seen from above: where you are and which way you look">Ring plan</button>
-    <button id="btnSave" title="Save a high-resolution picture of the current view (P)">Save image</button>
-    <button id="btnReset" title="Clear focus and reset the view">Reset</button>
-    <button id="btnHelp" title="Controls and tips (?)">?</button>
-    <button id="btnTheme" title="Switch between the light and night themes">◐ Night</button>
+    <button id="btnMore" aria-expanded="false" aria-controls="moreBox">More ▾</button>
+    <div id="moreBox">
+      <button id="btnNotable" title="Show the noteworthy people (gold star) and why each is noteworthy">Noteworthy people</button>
+      <button id="btnMayflower" title="Show the Mayflower passengers and the line from each down to you">Mayflower lines</button>
+      <button id="btnArrivals" title="Show when and how each line came to America">Arrivals in America</button>
+      <button id="btnList" title="The whole tree as a plain list: the direct line by generation and each family under its ancestor; works with the keyboard and screen readers (O)">Family as a list</button>
+      <hr>
+      <button id="btnLegend" title="What the colours and lines mean">What the colours mean</button>
+      <button id="btnShared" title="Ancestors reached through more than one line: draw each once, or once per line">Shared ancestors: once</button>
+      <button id="btnPlan" title="A small plan of the tree seen from above: where you are and which way you look">Ring plan</button>
+      <button id="btnTheme" title="Switch between the light and night themes">◐ Night</button>
+      <button id="btnSave" title="Save a high-resolution picture of the current view (P)">Save as a picture</button>
+      <button id="btnReset" title="Close everything and start again: everyone shown, nobody selected">Start over</button>
+    </div>
+    <button id="btnMap" hidden></button>
+    <button id="btnHelp" title="How to get around (?)">Help</button>
   </div>
 </header>
 
 <aside id="legend" hidden>
+  <button type="button" class="shut" data-shut="left" aria-label="Close the legend">×</button>
   <!-- what up, around and outward mean (app.js axesHTML) -->
   <h3>Reading the cone</h3>
   <div id="axesLegend"></div>
@@ -81,6 +95,7 @@
 <aside id="listview" hidden aria-labelledby="lvTitle"></aside>
 
 <div id="timeline" hidden>
+  <button type="button" class="shut" data-shut="timeline" aria-label="Close the timeline">×</button>
   <div id="lifelines"></div>
   <!-- the one year control: the lifelines' scale (drag or click it; arrows, Page Up/Down, Home and End when focused); built by app.js -->
   <div id="yearaxis" role="slider" tabindex="0" aria-label="Year" aria-valuemin="1580" aria-valuemax="2026" aria-valuenow="1776" title="Drag or click to choose the year (arrow keys: a year; Page Up / Page Down: ten years)"></div>
@@ -94,9 +109,10 @@
   <div id="panelBody"></div>
 </aside>
 
+<div id="fambar" hidden></div>
 <div id="ruler"></div>
 <div id="views" title="Standard views">
-  <button data-v="fit" title="Fit (F, or double-click the middle button)">Fit</button>
+  <button data-v="whole" title="Show the whole tree again">Whole tree</button>
   <button data-v="me" title="Go to you (Y)">You</button>
   <button data-v="flat" id="btnFlat" aria-pressed="false" title="Open the cone out flat: one generation per row, no turning, pan and zoom only (D)">Flat</button>
   <div class="relslider" title="How many relatives to show, counted in steps out from the direct line (an ancestor's sibling is one step; that sibling's children two; and so on)">
@@ -106,7 +122,7 @@
     <span class="rs-end">Direct line</span>
     <div id="relLabel"></div>
   </div>
-  <div class="sharedbox" title="Ancestors reached through more than one line (cousin marriages): draw each once, where all their lines meet, or give every extra line its own copy (marked ↺) so no line has to cross the tree">
+  <div hidden  class="sharedbox" title="Ancestors reached through more than one line (cousin marriages): draw each once, where all their lines meet, or give every extra line its own copy (marked ↺) so no line has to cross the tree">
     <div class="rs-cap">Shared</div>
     <button id="btnRepeat">Once</button>
   </div>
@@ -178,7 +194,8 @@ window.addEventListener('error', function () {
     return n == null ? PH : PH + '#m=' + n;
   };
   function showPicture(img) {
-    var s = img.getAttribute('src') || '', mm = /#m=(\d+)$/.exec(s);
+    var s = img.getAttribute('src') || '', tt = /#t=(\d+)$/.exec(s), mm = /#m=(\d+)$/.exec(s);
+    if (tt) { var k = tt[1]; if (!thumbs[k]) thumbs[k] = thumbURL(k); thumbs[k].then(function (u) { if (img.getAttribute('src') === s) img.src = u; }, function () { delete thumbs[k]; }); return; }
     if (!mm) return;
     var n = mm[1];
     if (!urls[n]) urls[n] = fetch('m/' + n + '.bin').then(function (r) {
@@ -190,11 +207,40 @@ window.addEventListener('error', function () {
     }).then(function (p) { return URL.createObjectURL(new Blob([p], { type: 'image/jpeg' })); });
     urls[n].then(function (u) { if (img.getAttribute('src') === s) img.src = u; }, function () { delete urls[n]; });
   }
+  // the whole picture's address, for the reader; one preview's address, for the cards
+  function open1(ab) { var u = new Uint8Array(ab); return crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(0, 12) }, key, u.slice(12)); }
+  function jpg(p) { return URL.createObjectURL(new Blob([p], { type: 'image/jpeg' })); }
+  window.TreeMediaURL = function (f) {
+    var n = (window.TREE_MEDIA || {})[String(f || '').replace(/\\/g, '/')];
+    if (n == null) return Promise.reject(new Error('not in this copy'));
+    if (!urls[n]) { urls[n] = fetch('m/' + n + '.bin').then(function (r) { if (!r.ok) throw new Error('m/' + n + '.bin ' + r.status); return r.arrayBuffer(); }).then(open1).then(jpg); urls[n].catch(function () { delete urls[n]; }); }
+    return urls[n];
+  };
+  window.TreeThumbSrc = function (f) { var n = (window.TREE_MEDIA || {})[f]; return n == null ? PH : PH + '#t=' + n; };
+  var thumbs = {}, wholes = {};
+  function thumbURL(n) { // [file, start, length] in TREE_PREVIEWS; if the piece cannot be had, the picture itself
+    var at = (window.TREE_PREVIEWS || {})[n];
+    var big = function () { return fetch('m/' + n + '.bin').then(function (r) { if (!r.ok) throw new Error('m/' + n); return r.arrayBuffer(); }).then(open1).then(jpg); };
+    if (!at) return big();
+    var name = 'previews' + at[0] + '.jpg?v=' + window.TREE_PREVIEWS.v;
+    if (wholes[name]) return wholes[name].then(function (ab) { return open1(ab.slice(at[1], at[1] + at[2])); }).then(jpg);
+    return fetch(name, { headers: { Range: 'bytes=' + at[1] + '-' + (at[1] + at[2] - 1) } }).then(function (r) {
+      if (!r.ok) throw new Error(name + ' ' + r.status);
+      if (r.status === 206) return r.arrayBuffer();
+      wholes[name] = wholes[name] || r.arrayBuffer(); // a server that sends the whole file: keep it and cut
+      return wholes[name].then(function (ab) { return ab.slice(at[1], at[1] + at[2]); });
+    }).then(open1).then(jpg).catch(big);
+  }
+  window.TreeWords = function () {
+    return fetch('words.bin', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('words.bin ' + r.status); return r.arrayBuffer(); }).then(open1)
+      .then(function (p) { return new Response(new Blob([p]).stream().pipeThrough(new DecompressionStream('gzip'))).json(); })
+      .then(function (x) { window.TREE_RECORD_TEXT = x; });
+  };
   var near = 'IntersectionObserver' in window ? new IntersectionObserver(function (es) {
     es.forEach(function (e) { if (e.isIntersecting) { near.unobserve(e.target); showPicture(e.target); } });
   }, { rootMargin: '600px' }) : null;
   function watch(img) {
-    if (!/#m=\d+$/.test(img.getAttribute('src') || '')) return;
+    if (!/#[mt]=\d+$/.test(img.getAttribute('src') || '')) return;
     if (near) near.observe(img); else showPicture(img);
   }
   new MutationObserver(function (ms) {
@@ -209,7 +255,7 @@ window.addEventListener('error', function () {
   }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
 
   var list = ['three.min.js', 'OrbitControls.js', 'CSS2DRenderer.js', 'format.js', 'batch.js',
-    { code: parts[0] }, 'app.js', 'extras.js', 'listview.js', 'plan.js', { code: parts[1] }];
+    { code: parts[0] }, 'app.js', 'records.js', 'front.js', 'extras.js', 'story.js', 'shelf.js', 'listview.js', 'plan.js', { code: parts[1] }];
   for (var j = 0; j < list.length; j++) {
     await new Promise(function (ok, bad) {
       var s = document.createElement('script'), it = list[j];

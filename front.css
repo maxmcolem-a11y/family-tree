@@ -1,0 +1,140 @@
+/* the front door (front.js) and the pass of 23 Dec 2026: a calmer first screen, plainer controls. Loaded last. */
+
+/* the title is a button now: back to the whole tree */
+body.glass button.brand{border:.5px solid var(--edge);cursor:pointer;text-align:left}
+body.glass button.brand:hover{background:var(--glass-strong)}
+
+/* More: a small menu under its button; on a phone its buttons are simply part of the menu */
+.tools{position:relative}
+#moreBox{display:none;position:absolute;right:0;top:calc(100% + 8px);width:224px;flex-direction:column;gap:1px;padding:6px;border-radius:16px;background:var(--bg);border:.5px solid var(--edge);box-shadow:0 14px 44px rgba(0,0,0,.2);z-index:30}
+#moreBox.open{display:flex}
+body.glass .tools #moreBox button{display:block;text-align:left;padding:9px 12px;font-size:13.5px;border-radius:10px}
+#moreBox hr{width:calc(100% - 20px);margin:5px 10px;border:0;border-top:.5px solid var(--hair)}
+body.glass .tools button{font-size:13.5px}
+#btnMap{display:none!important}
+
+/* whose tree this is */
+body.glass #viewas{border-color:var(--edge)}
+body.glass #viewas.home{padding:0}
+body.glass #viewas.home .who{background:none;border:0;color:var(--ink);font-size:13px;margin:0;padding:8px 14px;border-radius:14px}
+#viewas .who u{color:var(--muted);text-underline-offset:3px;margin-left:5px}
+#viewas .who:hover u{color:var(--ink)}
+
+/* the welcome */
+#welcome{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:25;width:min(430px,calc(100vw - 32px));box-sizing:border-box;padding:28px 30px 26px;border-radius:22px;background:var(--bg);color:var(--ink);border:.5px solid var(--edge);box-shadow:0 24px 80px rgba(0,0,0,.28);font:16px/1.5 Inter,system-ui,sans-serif}
+#welcome[hidden]{display:none}
+#welcome h2{margin:0 0 10px;font-weight:500;font-size:25px;line-height:1.2;letter-spacing:-.025em;outline:none}
+#welcome p{margin:0 0 10px}
+.wl-go{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.wl-go button{font:500 15px Inter,sans-serif;min-height:44px;padding:0 20px;border-radius:22px;border:.5px solid var(--hair);background:none;color:var(--ink);cursor:pointer}
+.wl-go button:hover{background:var(--hover)}
+.wl-go .main{background:var(--chip);color:var(--chip-ink);border-color:var(--chip)}
+.wl-go .main:hover{background:var(--chip);opacity:.88}
+body.findme .search #search{box-shadow:0 0 0 2px var(--accent)}
+
+/* search results */
+#results em{font-style:normal;color:var(--muted)}
+#results .more button{font:inherit;background:none;border:0;padding:4px 2px;color:var(--ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+
+/* the side controls: quiet, one colour */
+body.glass #views>button{width:auto;min-width:64px;padding:8px 10px;font-size:12.5px;white-space:nowrap}
+body.glass #views .relslider{width:auto}
+body.glass #views .rs-cap{color:var(--muted);font-size:12px;letter-spacing:0}
+body.glass #views .rs-end{font-size:12px}
+body.glass #relRange{accent-color:var(--ink)}
+#views .sharedbox{display:none!important}
+
+/* the person's page */
+#panel .gradekey{margin:6px 0 0}
+#panel .gradekey summary{cursor:pointer;color:var(--muted)}
+#panel .gradekey div{margin:5px 0 0}
+#panel .gradekey b{font-weight:500}
+#panel details.evid{border-top:.5px solid var(--p-rule);padding-top:4px;margin-top:14px}
+#panel details.evid + details.evid{margin-top:0}
+#panel details.evid>summary{cursor:pointer;font:500 15px Inter,sans-serif;padding:10px 0}
+body.glass #panel .grade{font-size:12px;letter-spacing:0;text-transform:none}
+
+/* arrivals: rows are buttons */
+#arrlist button.arow{display:block;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;border-radius:8px;padding:7px 6px;cursor:pointer}
+#arrlist button.arow:hover{background:var(--hover)}
+#arrlist .hint{margin:4px 0 10px}
+#arrlist .afrom{margin-top:14px}
+#arrlist .afrom summary{cursor:pointer;padding:8px 6px;font-weight:500}
+
+/* the reader: what the picture is, always in sight */
+.rd-cap{display:none}
+
+/* a middling window (a tablet): the bar of Stories, Records and Places takes two rows, so × stays on the screen */
+@media (min-width:821px) and (max-width:1040px){
+  .rec-bar{flex-wrap:wrap}
+  .rec-bar .sh-count,.rec-bar #recCount{flex:1}
+  .rec-bar .rec-x{order:1}
+  .rec-bar .sh-q,.rec-bar #recSearch{order:2;margin:0;flex:1 1 60%;max-width:none}
+  .rec-bar select{order:3}
+  .yr-ticks span:nth-child(even){display:none}
+}
+@media (min-width:821px) and (max-width:1000px) and (min-height:501px){
+  body.glass #topbar{flex-wrap:wrap}
+  body.glass .search{flex:1}
+  body.glass #viewas.home .who{padding:8px 10px}
+}
+
+/* phones, upright or on their side */
+@media (max-width:820px),(max-height:500px){
+  #btnMore,#moreBox hr{display:none!important}
+  body.glass.menuopen #moreBox{display:contents}
+  body.glass.menuopen .tools #moreBox button{min-height:44px;padding:10px 14px;font-size:15px;border-radius:12px}
+  body.glass.menuopen .tools{flex-wrap:nowrap;background:var(--bg)}
+  body.glass.menuopen .tools button{flex:none}
+  body.glass #btnHelp{order:9}
+  #panel .photo.beside{float:right;width:92px;margin:0 0 8px 14px}
+  #panel .photo.beside img{width:92px;height:112px;max-height:none;object-fit:cover;object-position:top;margin:0;border-radius:10px}
+  #panel .ptools{clear:both}
+  body.glass #btnHelp::after{content:''}
+  body.glass button.brand{white-space:nowrap}
+  body.glass #viewas.home{flex-basis:auto;min-height:0}
+  body.glass #viewas.home .who{min-height:40px}
+  /* looking for someone: the box and the list have the width of the screen, and the tree is out of the way */
+  body.glass #topbar:has(#search:focus) .brand,body.glass #topbar:has(#search:focus) #viewas,body.glass #topbar:has(#search:focus) #btnMenu,
+  body.glass #topbar:has(#results:not([hidden])) .brand,body.glass #topbar:has(#results:not([hidden])) #viewas,body.glass #topbar:has(#results:not([hidden])) #btnMenu{display:none}
+  body.glass #results{position:fixed;left:8px;right:8px;top:58px;width:auto;max-width:none;max-height:calc(100dvh - 70px);background:var(--bg)}
+  body.glass #results li{font-size:16px}
+  body.glass #results small{font-size:13.5px}
+  body.glass #views>button{min-width:0;padding:0 12px;font-size:13.5px}
+  body.sheetfull #lostChip{display:none!important}
+  body.glass #relLabel{font-size:13px}
+  #panel small,#panel .hint{font-size:13px}
+  #welcome{padding:24px 22px 22px;max-height:calc(100dvh - 24px);overflow:auto}
+  #welcome h2{font-size:23px}
+  .wl-go button{flex:1 1 auto}
+  body.glass #timeline{background:var(--bg)}
+  .ll-name[style*="right:"]{left:0;overflow:hidden;text-overflow:ellipsis}
+  /* the reader on a phone: the caption stays, and there are arrows as well as the swipe */
+  .rd-cap{display:block;position:absolute;left:0;right:0;bottom:0;box-sizing:border-box;padding:10px 16px 14px;background:#121417;font-size:14px;line-height:1.4;max-height:84px;overflow:auto}
+  #reader:not(.notes) .rd-stage{bottom:84px}
+  #reader.notes .rd-cap{display:none}
+  .rd-go{display:block;top:auto;bottom:96px;background:rgba(35,39,45,.86)}
+  #reader.notes .rd-go{display:none}
+  #reader:not(.notes) .rd-zoom{bottom:98px}
+}
+@media (max-height:500px) and (min-width:701px){
+  .tw-body{grid-template-columns:minmax(0,1fr) 300px}
+  #recSearch,.sh-q{flex-basis:0!important;order:0!important}
+  .rec-bar select{order:0!important;flex:0 1 136px!important}
+  .rec-years,.sh-count,#recCount{display:none!important}
+  #recScroll .rec-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+  .rd-stage{inset:48px 0 0}
+  #reader.notes .rd-stage,#reader.words .rd-stage{right:46%;bottom:0}
+  #reader.notes .rd-info,#reader.words .rd-info{left:54%;top:48px;border-radius:0}
+  #reader.notes .rd-zoom,#reader.words .rd-zoom{left:27%;bottom:10px}
+}
+
+/* how many are shown: beside the slider, not over it */
+@media (min-width:821px) and (min-height:501px){body.glass #relLabel{right:calc(100% + 8px);left:auto;bottom:0}}
+
+@media (max-width:1100px){body:has(#panel:not([hidden])) #lostChip{display:none!important}}
+/* a tablet held upright has the phone's layout with more room */
+@media (min-width:600px) and (max-width:820px) and (min-height:501px){.rec-grid{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}.sh-grid{grid-template-columns:1fr 1fr}#panel .photo.beside,#panel .photo.beside img{width:130px}#panel .photo.beside img{height:158px}}
+/* a sideways tablet with a person open: the slider steps aside, it covered the name and the timeline's x */
+@media (min-width:821px) and (max-width:1100px) and (min-height:501px){body:has(#panel:not([hidden])) #views .relslider{display:none}}
+body.glass #moreBox button,body.glass #moreBox #btnTheme{color:var(--ink)}

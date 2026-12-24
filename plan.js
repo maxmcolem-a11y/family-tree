@@ -13,7 +13,7 @@
 const T = window.__tree; if (!T) return;
 const { P, nodes, camera, controls } = T;
 const $ = s => document.querySelector(s);
-const narrow = () => innerWidth <= 700;
+const narrow = () => innerWidth <= 820 || innerHeight <= 500;
 
 /* ---------- 1. the "Lost?" chip ---------- */
 const chip = $('#lostChip');
@@ -38,7 +38,7 @@ chip.addEventListener('click', () => { chip.hidden = true; T.goHome(900); });
 /* ---------- 2. the ring plan ---------- */
 const box = $('#plan'), cv = $('#planCanvas'), g = cv.getContext('2d');
 const SIZE = 124;
-let planPref = true; try { planPref = localStorage.getItem('treePlan') !== '0'; } catch (err) { /* private window */ }
+let planPref = false; try { planPref = localStorage.getItem('trialPlan') === '1'; } catch (err) { /* private window */ }
 let phoneOpen = false; // on a phone the plan opens from the Menu, for this visit only
 const hex = n => '#' + (n >>> 0).toString(16).padStart(6, '0');
 function wanted() { return narrow() ? phoneOpen : planPref; }
@@ -50,7 +50,7 @@ function updateShown() {
 }
 function setPref(on) {
   if (narrow()) phoneOpen = on;
-  else { planPref = on; try { localStorage.setItem('treePlan', on ? '1' : '0'); } catch (err) { /* ignore */ } }
+  else { planPref = on; try { localStorage.setItem('trialPlan', on ? '1' : '0'); } catch (err) { /* ignore */ } }
   updateShown();
 }
 // how far out the tree reaches (for the plan's scale): the furthest person shown, worked out when the tree changes
@@ -60,7 +60,8 @@ function measure() {
   T.ids.forEach(id => { const m = nodes[id]; if (m.visible) reach = Math.max(reach, Math.hypot(m.position.x, m.position.z)); });
   ringList = T.layerObjs.map(o => o.r);
 }
-const css = n => getComputedStyle(document.body).getPropertyValue(n).trim();
+let cssKept = {}; // the theme's colours, looked up once per theme (asking the browser each time makes it restyle the page)
+const css = n => cssKept[n] ?? (cssKept[n] = getComputedStyle(document.body).getPropertyValue(n).trim());
 function lineSlots() {
   const founder = {}; Object.keys(T.GP).forEach(id => { founder[T.GP[id]] = id; });
   return ['moore', 'lasher', 'mee', 'nichols'].filter(s => T.SIDE[s] && T.SP[s]).map(s => ({
@@ -118,7 +119,7 @@ let spotSlot = null; // the line lit from the plan or the Legend (app.js says wh
 T.on('drawn', soon);
 T.on('relayout', () => { setTimeout(() => { measure(); soon(); }, 50); });
 T.on('rel', () => { measure(); soon(); });
-T.on('theme', () => soon());
+T.on('theme', () => { cssKept = {}; soon(); });
 T.on('spot', slot => { spotSlot = slot; soon(); });
 T.on('mode', () => updateShown());
 // clicking the plan: the centre goes to you; a sector lights that family line
@@ -145,6 +146,6 @@ cv.addEventListener('mousemove', e => {
 $('#planClose').addEventListener('click', () => setPref(false));
 const bp = $('#btnPlan'); if (bp) bp.addEventListener('click', () => setPref(!wanted()));
 addEventListener('resize', updateShown);
-T.planPref = { get: () => planPref, set: on => { planPref = on; try { localStorage.setItem('treePlan', on ? '1' : '0'); } catch (err) { /* ignore */ } updateShown(); } };
+T.planPref = { get: () => planPref, set: on => { planPref = on; try { localStorage.setItem('trialPlan', on ? '1' : '0'); } catch (err) { /* ignore */ } updateShown(); } };
 measure(); updateShown();
 })();

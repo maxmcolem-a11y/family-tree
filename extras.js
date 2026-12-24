@@ -150,8 +150,9 @@ function flyStep(i) {
   // how sure the step just travelled is (the evidence grade of that parent link), in plain words
   const ev = $('#flycap .fc-ev');
   if (fly.i > 0) {
-    const lg = T.linkGrade(fly.path[fly.i - 1], id), weak = lg.grade !== 'PROVEN' && lg.grade !== 'STRONG';
-    ev.innerHTML = `Link from ${nm(fly.path[fly.i - 1])}: <b class="g-${lg.grade.toLowerCase()}">${esc(lg.word)}</b>${weak ? ` <small>(see ${nm(lg.child)}’s page)</small>` : ''}`;
+    const was = fly.path[fly.i - 1], blood = T.parents(was).includes(id) || T.parents(id).includes(was);
+    const lg = T.linkGrade(was, id), weak = lg.grade !== 'PROVEN' && lg.grade !== 'STRONG';
+    ev.innerHTML = !blood ? `Married to ${nm(was)}` : `Link from ${nm(was)}: <b class="g-${lg.grade.toLowerCase()}">${esc(lg.word)}</b>${weak ? ` <small>(see ${nm(lg.child)}’s page)</small>` : ''}`;
     ev.hidden = false;
   } else { ev.textContent = ''; ev.hidden = true; }
   $('#flycap [data-fly="pause"]').textContent = fly.paused ? '▶' : '❚❚';
@@ -289,19 +290,20 @@ function lifeSet() {
 }
 // a marriage year passing (the year moving forward over it, as when playing): the couple's bars brighten for a
 // moment and say "married" — families joining
+let lifeRows = -1;
 const wedUntil = {}; let lastLifeYear = null, wedT = null;
 const marrYears = id => T.spouses(id).length ? arr(P[id].fams).filter(f => F[f]).map(f => {
   const ev = arr(F[f].events).find(e => e.tag === 'MARR' && e.date); const m = ev && String(ev.date).match(/\d{4}/); return m ? +m[0] : null;
 }).filter(Boolean) : [];
 function drawLifelines() {
   const box = $('#lifelines');
-  if (!T.yearOn) { box.innerHTML = ''; lastLifeYear = null; return; }
+  if (!T.yearOn) { lifeRows = -1; box.innerHTML = ''; lastLifeYear = null; return; }
   const list = lifeSet(), y = T.yearVal, f = T.focusId, now = performance.now();
   if (lastLifeYear != null && y > lastLifeYear && y - lastLifeYear <= 5)
     list.forEach(id => { if (marrYears(id).some(my => my > lastLifeYear && my <= y)) wedUntil[id] = now + 1400; });
   lastLifeYear = y;
   const a0 = T.YEAR_MIN, a1 = T.YEAR_MAX, pct = v => ((v - a0) / Math.max(1, a1 - a0) * 100);
-  let h = `<div class="ll-head"><div>${f && f !== T.ROOT ? `Lifespans: from you to <b>${esc(P[f].name)}</b>, with their family` : 'Lifespans: you and your nearest ancestors'}</div><span>select someone to change the list · click a bar to open · drag the scale below to change the year</span></div><div class="ll-rows">`;
+  let h = `<div class="ll-head"><div>${f && f !== T.ROOT ? `Lifespans: from you to <b>${esc(P[f].name)}</b>, with their family` : 'Lifespans: you and your nearest ancestors'}</div><span>click a name to open · drag the scale to change the year</span></div><div class="ll-rows">`;
   list.forEach(id => {
     const p = P[id], est = !p.by, b = p.by || (p.dy ? p.dy - 60 : T.estYear(id));
     const living = !p.dy && !p.dead && b > NOW - 105;
@@ -310,14 +312,15 @@ function drawLifelines() {
     const alive = y >= b && y <= endShown, age = alive ? y - b : null;
     const wed = wedUntil[id] > now;
     const label = `${esc(T.shortName(p.name))} <small>${est ? `c. ${b}–${p.dy || '?'}` : esc(yrs(id))}${age != null ? ` · ${end && !est || living ? '' : 'about '}${age} in ${y}` : ''}${wed ? ' · married' : ''}</small>`;
-    const right = l > 55;
+    const right = l + w > 62; // the name stands beside its bar, never on it: after the bar, or before it near the right edge
     h += `<button type="button" class="ll-row${alive ? ' alive' : ''}${wed ? ' wed' : ''}${id === f ? ' me' : ''}" data-id="${id}" title="${esc(p.name)} · ${esc(T.lifeLine(id))}" aria-label="${esc(p.name)}, ${esc(T.lifeLine(id))}">`
       + `<span class="ll-bar${end ? '' : ' open'}${est ? ' est' : ''}" style="left:${l}%;width:${w}%;background:${hex(T.colorOf(id))}"></span>`
-      + `<span class="ll-name" style="${right ? `right:${100 - l}%;text-align:right` : `left:${l}%`}">${label}</span></button>`;
+      + `<span class="ll-name" style="${right ? `right:${100 - l}%;text-align:right` : `left:${l + w}%`}">${label}</span></button>`;
   });
   if (!list.length) h += `<div class="ll-none">No years are recorded for these people.</div>`;
   h += `<div class="ll-cursor" style="left:${pct(y)}%"></div></div>`;
   box.innerHTML = h;
+  if (list.length !== lifeRows) { lifeRows = list.length; T.setOffset(); } // the timeline grew or shrank: frame the tree above it
   // take the flash off again once it is over (when nothing else redraws the bars first)
   const next = Math.min(...list.map(id => wedUntil[id] > now ? wedUntil[id] : Infinity));
   clearTimeout(wedT); if (next < Infinity) wedT = setTimeout(drawLifelines, next - now + 20);
@@ -484,7 +487,7 @@ T.on('panel', id => {
     + `<button data-x="chart" title="A flat chart: grandparents, parents, spouses, children and grandchildren (C)">Family chart</button>`
     + (T.children(id).length ? `<button data-x="desc" data-spot="desc" aria-pressed="false" title="Light ${esc(P[id].name)} and everyone descended from them; the rest is dimmed, not hidden (press again to go back)">Light their descendants</button>` : '')
     + `<button data-x="map" title="Their places, and their line's path to you, on a map (M)">On the map</button>`;
-  nav.after(row);
+  ($('#panelBody .notable') || $('#panelBody .dates') || nav).after(row); // under the name
   row.addEventListener('click', e => {
     const b = e.target.closest('button[data-x]'); if (!b) return;
     if (b.dataset.x === 'fly') startFly(pathToYou(id), id);
